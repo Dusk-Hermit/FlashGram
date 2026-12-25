@@ -1,0 +1,99 @@
+\documentclass[border=3pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{helvet}
+\usepackage{fix-cm}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc}
+\definecolor{ink}{HTML}{291F1C}
+\definecolor{brown}{HTML}{3E302F}
+\definecolor{fog}{HTML}{F2F2F2}
+\definecolor{paper}{HTML}{FAFAFA}
+\definecolor{mint}{HTML}{A7C4B6}
+\definecolor{sage}{HTML}{818C89}
+\definecolor{rose}{HTML}{D39A93}
+\definecolor{blush}{HTML}{F4E9ED}
+\definecolor{stone}{HTML}{D0C3BD}
+\renewcommand{\familydefault}{\sfdefault}
+\tikzset{
+every node/.style={text=ink,align=center,inner sep=1.4pt,font=\sffamily\fontsize{9.2}{10.6}\selectfont},
+title/.style={anchor=west,font=\sffamily\bfseries\fontsize{10.2}{11}\selectfont},
+small/.style={font=\sffamily\fontsize{8.5}{9.3}\selectfont},
+frame/.style={line width=.69pt,draw=brown,rounded corners=3pt},
+box/.style={draw=brown,line width=.55pt,rounded corners=2pt,fill=white,minimum height=.87cm,minimum width=1.68cm,inner xsep=3pt},
+op/.style={circle,draw=brown,line width=.78pt,fill=white,minimum size=.53cm,inner sep=0pt,font=\large},
+flow/.style={-{Stealth[length=1.8mm,width=1.43mm]},draw=ink,line width=.78pt,rounded corners=1.5pt,shorten >=.3pt},
+res/.style={flow,line width=1.08pt},
+dot/.style={circle,inner sep=0pt,minimum size=3.0pt,fill=ink},
+}
+
+\tikzset{box/.append style={minimum height=.90cm,minimum width=1.58cm},
+lbl/.style={font=\sffamily\bfseries\fontsize{9.5}{10.5}\selectfont},
+type/.style={font=\sffamily\fontsize{8.6}{9.6}\selectfont},
+source/.style={flow,draw=brown,line width=.85pt},
+link/.style={line width=.83pt,draw=brown,rounded corners=2pt},
+hint/.style={font=\sffamily\itshape\fontsize{8.7}{9.8}\selectfont},
+schedule/.style={flow,draw=brown,line width=.78pt,dash pattern=on 3pt off 1.9pt}}
+\begin{document}
+\begin{tikzpicture}
+
+\path[frame,fill=blush!76] (1.14,1.10)--(1.14,4.30)--(9.96,4.30)--(9.96,-.66)--(7.14,-.66)--(7.14,1.10)--cycle;
+\path[frame,fill=blush!76] (10.22,1.10)--(10.22,4.30)--(17.78,4.30)--(17.78,-.66)--(14.96,-.66)--(14.96,1.10)--cycle;
+
+\node[box,fill=fog,minimum width=1.76cm] (x) at (0,0) {Input\\tokens};
+\node[box,fill=fog,minimum width=1.98cm] (emb) at (2.47,0) {Token\\embedding};
+\node[box,fill=fog] (lzero) at (4.97,0) {Layer 0};
+\node[box,minimum width=2.40cm] (g) at (8.55,0) {Gate and\\residual update};
+\node[box,fill=fog,minimum width=1.72cm] (one) at (11.21,0) {Layer 1};
+\node[box,fill=fog,minimum width=1.72cm] (last) at (13.75,0) {Layer 13};
+\node[box,minimum width=2.40cm] (gg) at (16.37,0) {Gate and\\residual update};
+\node[box,fill=fog,minimum width=1.83cm] (o) at (19.08,0) {Layer 14};
+\draw[res] (x)--(emb);\draw[res] (emb)--(lzero);
+\draw[res] (lzero)--(g);
+\draw[res] (g)--(one);
+\node[inner sep=0pt] (etc) at (12.48,0) {$\cdots$};
+\draw[ink,line width=.9pt] (one.east)--(etc.west);
+\draw[ink,line width=.9pt] (etc.east)--(last.west);
+\draw[res] (last)--(gg);\draw[res] (gg)--(o);
+\draw[res] (o.east)--++(.56,0) node[anchor=west,inner sep=0pt,xshift=1.5pt] {$\cdots$};
+\node[title] at (1.48,.77) {Backbone};
+
+\node[box,minimum width=1.77cm] (ha) at (2.47,2.37) {Layer 1\\hashes};
+\foreach \i/\y/\k in {1/3.13/1,2/2.37/3,8/1.52/0}{
+ \node[type,anchor=east] at (4.11,\y) {$\i$};
+ \foreach \j in {0,...,3}{\path[draw=ink,line width=.43pt,fill=white] (4.16+.36*\j,\y-.197) rectangle ++(.36,.394);}
+ \path[fill=mint,draw=ink,line width=.43pt] (4.16+.36*\k,\y-.197) rectangle ++(.36,.394);
+ \draw[flow] (5.63,\y)--(6.06,\y);
+ \path[fill=mint,draw=ink,line width=.5pt] (6.06,\y-.155) rectangle ++(.58,.31);
+}
+\node at (4.88,2.01) {$\vdots$};\node at (6.35,2.01) {$\vdots$};
+\draw[link] (ha.east)--(3.57,2.37);
+\foreach \y in {3.13,2.37,1.52}{\draw[flow] (3.57,2.37)|-(3.82,\y);}
+\draw[brown,line width=.62pt] (6.76,3.13)--(6.90,3.13)--(6.90,1.52)--(6.76,1.52);
+\node[box,minimum width=2.40cm] (p) at (8.55,2.37) {Concatenate\\and project};
+\draw[flow] (6.90,2.37)--(p.west);
+\draw[flow] (p)--node[right,type] {$K,V$}(g);
+
+\node[type] at (4.81,3.63) {Head tables};
+\node[type] at (6.37,3.63) {Rows};
+
+\node[title] at (6.51,3.95) {Engram at Layer 1};
+\node[title] at (13.25,3.95) {Engram at Layer 14};
+\node[box,minimum width=1.76cm,fill=mint!27] (n) at (0,4.99) {Input\\$n$-grams};
+\draw[flow] (x)--(n);
+\draw[link] (n.east)--(2.47,4.99);
+\node[dot] at (2.47,4.99) {};
+\draw[source] (2.47,4.99)--(ha.north);
+\node[box,minimum width=3.74cm,fill=mint!68] (hb) at (12.4,2.37) {Hash and prefetch\\Layer 14 rows};
+\draw[source] (2.47,4.99)--node[above,type]{Available at the start of the forward pass}(12.40,4.99)--(hb.north);
+\node[box,minimum width=1.99cm] (pp) at (16.37,2.37) {Project};
+\draw[flow] (hb)--(pp);
+\draw[flow] (pp)--node[right,type] {$K,V$}(gg);
+\node[lbl,anchor=west] at (-.87,-1.20) {Prefetch window};
+\foreach \from/\to/\name in {4.18/7.35/1 layer,8.55/15.17/13 layers}{
+ \draw[brown!80,densely dashed,line width=.53pt] (\from,-.71)--(\from,-1.37);
+ \draw[brown!80,densely dashed,line width=.53pt] (\to,-.71)--(\to,-1.37);
+ \draw[brown,line width=.75pt,{Stealth[length=1.6mm]}-{Stealth[length=1.6mm]}] (\from,-1.2)--node[fill=white,lbl] {\name}(\to,-1.2);
+}
+
+\end{tikzpicture}
+\end{document}

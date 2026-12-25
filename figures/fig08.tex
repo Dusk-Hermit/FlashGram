@@ -1,0 +1,175 @@
+\documentclass[border=2pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{fix-cm,tikz}
+\usepackage[lining,semibold]{libertine}
+\usepackage[libertine]{newtxmath}
+\usetikzlibrary{arrows.meta}
+\definecolor{ink}{HTML}{232B33}
+\definecolor{front}{HTML}{D6D9DB}
+\definecolor{rear}{HTML}{484E53}
+\definecolor{other}{HTML}{ECEDEE}
+\definecolor{light}{HTML}{F7F8F9}
+\definecolor{ash}{HTML}{F2F3F4}
+\definecolor{rule}{HTML}{879098}
+\definecolor{shade}{HTML}{CCD1D5}
+\definecolor{note}{HTML}{515B63}
+\newcommand{\bfnt}{\rmfamily\bfseries\fontsize{10.1}{11}\selectfont}
+\newcommand{\efnt}{\rmfamily\fontsize{9.65}{10}\selectfont}
+\newcommand{\tfnt}{\rmfamily\bfseries\fontsize{10.9}{11.5}\selectfont}
+\tikzset{every node/.style={font=\rmfamily\fontsize{9.5}{11}\selectfont,inner sep=0pt,text=ink,align=center},
+ ar/.style={draw=ink,line width=.85pt,-{Stealth[length=1.9mm,width=1.5mm]}},
+ small/.style={font=\efnt,text=note},hd/.style={font=\tfnt},
+ frame/.style={draw=rule,line width=.53pt,rounded corners=.9mm},
+ chip/.style={draw=ink,fill=white,rounded corners=.7mm,line width=.56pt,font=\bfnt,minimum height=6.1mm}}
+\newcommand{\tile}[6]{\begingroup
+ \def\fc{rear}\edef\bc{#5}
+ \ifx\bc\fc\colorlet{txt}{white}\colorlet{ln}{white}\else\colorlet{txt}{ink}\colorlet{ln}{rule}\fi
+ 
+ \path[draw=ln,fill=#5,line width=.40pt] (#1-#3/2,#2-#4/2) rectangle ++(#3,#4);
+ \node[font=\bfnt\bfseries,text=txt] at (#1,#2){#6};\endgroup}
+% A mark at a join has no effect on the packed width.
+% One .38 mm stroke per removed row, .16 mm clearance between a pair.
+\definecolor{movebar}{HTML}{505961}
+\newcommand{\removed}[2]{\fill[white] (#1-.27,#2-1.625) rectangle ++(.54,3.25);
+ \fill[movebar] (#1-.19,#2-1.625) rectangle ++(.38,3.25);}
+\newcommand{\head}[3]{\node[circle,fill=ash,draw=rule,line width=.53pt,text=ink,font=\bfnt,minimum size=4.4mm] at (#1+2.3,63.5){#2};
+ \node[anchor=west,font=\rmfamily\bfseries\fontsize{12.3}{13}\selectfont] at (#1+6,63.5){#3};}
+\newcommand{\pane}[5]{\begin{scope}
+ \clip[rounded corners=.9mm] (#1,#2) rectangle (#3,#4);
+ \fill[light] (#1,#4-6.2) rectangle (#3,#4);
+ \end{scope}
+ \draw[frame] (#1,#2) rectangle (#3,#4);
+ \node[hd] at ({(#1+#3)/2},#4-3.1){#5};}
+\begin{document}
+\begin{tikzpicture}[x=1mm,y=1mm]
+\head{-4.4}{1}{Offline reordering}
+\head{108}{2}{Batch deduplication}
+\head{174}{3}{SSD address lookup}
+\foreach \x in {104,170}{\draw[draw=rule,line width=.7pt,dash pattern=on 2.3pt off 2pt] (\x,0)--(\x,65.7);}
+% Original head tables and logical positions after the move.
+\pane{-4.4}{0}{38.8}{59}{Original head tables}
+\pane{46.2}{0}{101.4}{59}{Front region}
+\foreach \i in {0,...,4}{\node[small] at (6.1+5.6*\i,49.8){\i};}
+\node[small] at (-.1,49.8){Row};
+\draw[ar] (39.4,29.5)--(45.5,29.5);
+% Only original rows 0--4 are illustrated. C2, C3 and C6 occur later.
+% A0 precedes C0. B2 is at row 4 and only A2 moves out before it.
+\foreach \h/\a/\b/\cpos in {0/0/4/2,1/3/-1/1,2/1/4/7,3/4/-1/8,4/2/0/3,5/0/2/4,6/3/1/6,7/1/-1/4}{
+ \pgfmathsetmacro{\y}{45.0-5.35*\h}
+ \pgfmathsetmacro{\yr}{35.32-4.15*\h}
+ \node[font=\bfnt] at (-.1,\y){H\h};
+ \node[font=\efnt] at (56.3,\yr){H\h};
+ \foreach \i in {0,...,4}{
+  \pgfmathsetmacro{\x}{6.1+5.6*\i}
+  \pgfmathsetmacro{\xr}{64+5.6*(\i-(\i>\a)-(\i>\cpos))}
+  \def\bg{white}\def\tag{}\def\gone{0}
+  \ifnum\i=\a \def\bg{front}\def\tag{A\h}\def\gone{1}\fi
+  \ifnum\i=\b \def\bg{rear}\def\tag{B\h}\fi
+  \ifnum\i=\cpos \def\bg{other}\def\tag{C\h}\def\gone{1}\fi
+  \tile{\x}{\y}{5.6}{4.45}{\bg}{\tag}
+  \ifnum\gone=0 \tile{\xr}{\yr}{5.6}{3.45}{\bg}{\tag}\fi}
+ % Compute packed joins for the two extracted rows, when visible.
+ \foreach \m in {\a,\cpos}{
+   \ifnum\m<5
+    \pgfmathsetmacro{\cut}{61.2+5.6*(\m-(\m>\a)-(\m>\cpos))}
+    \pgfmathtruncatemacro{\adj}{abs(\a-\cpos)==1}
+    \pgfmathsetmacro{\pairshift}{\adj*(.27*(2*(\m==max(\a,\cpos))-1))}
+    \removed{\cut+\pairshift}{\yr}
+   \fi}
+ \node[small] at (35.15,\y){\ldots};
+ \pgfmathsetmacro{\tail}{61.2+5.6*(4-(\cpos<5))}
+ \node[small] at (\tail+3.4,\yr){\ldots};}
+\node[small] at (17.2,2.65){Row IDs start at 0};
+\foreach \g/\gram/\bg in {0/A/front,1/C/other}{
+ \pgfmathsetmacro{\y}{50.0-4.8*\g}
+ \node[font=\bfnt] at (49.35,\y){G\g};
+ \foreach \i in {0,...,7}{\tile{58.0+5.6*\i}{\y}{5.6}{4.72}{\bg}{\gram\i}}}
+\node[hd] at ({(46.2+101.4)/2},39.7){Rear region};
+\removed{55.7}{2.12}
+\node[small,anchor=west] at (57.55,2.12){One row moved to front};
+% The three paths originate at the packed joins of A0, C5 and C7.
+\tikzset{move/.style={draw=note,line width=.78pt,line cap=round,
+ -{Stealth[length=2.0mm,width=1.55mm]},preaction={draw=white,line width=1.49pt,-}}}
+\draw[move] (60.87,35.59) .. controls (55.8,37.45) and (52.2,40.6) .. (52.45,45.5)
+ .. controls (52.6,47.6) and (53.25,49.5) .. (55.1,50);
+\draw[move] (78.33,14.36) .. controls (82,11.78) and (90.7,13.0) .. (90.7,25.2)
+ .. controls (90.7,33.1) and (89.78,38.2) .. (86,42.7);
+\draw[move] (78.33,6.06) .. controls (86.8,1.6) and (97.75,7.2) .. (97.75,25.5)
+ .. controls (97.75,33) and (97.6,38.4) .. (97.2,42.7);
+\tikzset{along/.style={fill=white,inner sep=.32mm,font=\rmfamily\mdseries\fontsize{7.8}{8.6}\selectfont,text=note}}
+\node[along] at (52.4,39.25){A0};
+\node[along] at (90.35,30.6){C5};
+\node[along] at (97.05,17.4){C7};
+% Both grams are present in the same batch. All rows miss cache.
+\pane{108}{35}{166}{59}{One batch, two grams}
+\foreach \g/\y in {A/48.4,B/41.4}{
+ \node[font=\rmfamily\bfseries\fontsize{9.45}{10}\selectfont] at (115.8,\y){Gram \g};
+ \foreach \i in {0,...,7}{
+  \def\tag{A}\def\bg{front}\def\br{B}
+  \ifx\g\br\pgfmathtruncatemacro{\dup}{\i==1||\i==3||\i==7}
+   \ifnum\dup=0\def\tag{B}\def\bg{rear}\fi
+  \fi
+  \tile{125.25+5.1*\i}{\y}{5.1}{5.2}{\bg}{\tag\i}}}
+\draw[ar] (137,35)--(137,26.1);
+\node[font=\bfnt,anchor=west] at (139,30.5){Deduplicate};
+\pane{108}{0}{166}{26}{Distinct rows to fetch}
+\foreach \i in {0,...,7}{\tile{117.4+5.6*\i}{15.5}{5.6}{5.3}{front}{A\i}}
+\foreach \i [count=\j from 0] in {0,2,4,5,6}{\tile{125.8+5.6*\j}{6.5}{5.6}{5.3}{rear}{B\i}}
+\begin{scope}[shift={(174,0)}]
+\path (0,0) rectangle (68,59);
+\tikzset{labeltxt/.style={font=\bfnt},sub/.style={font=\rmfamily\fontsize{9.1}{10}\selectfont,text=note},
+  subtle/.style={line width=.45pt,draw=shade},ptr/.style={draw=note,line width=.66pt,-{Stealth[length=1.55mm,width=1.25mm]}},
+  heavy/.style={draw=ink,line width=.9pt},
+  ix/.style={fill=rear,text=white,rounded corners=.7mm,font=\bfnt,minimum height=5.8mm,minimum width=13.5mm}}
+\newcommand{\focuscell}[4]{\draw[heavy] (#1-#3/2,#2-#4/2) rectangle ++(#3,#4);}
+\newcommand{\result}[3]{\node[font=\bfnt,fill=ash,rounded corners=.55mm,inner xsep=1.6mm,inner ysep=.64mm] at (#1,#2){#3};}
+\newcommand{\lookup}[6]{
+ \tile{3.5}{#1}{7}{5.6}{#3}{#2}
+ \node[sub] at (14.8,#1){H#4, row #5};
+ \draw[ar] (22.2,#1)--(26,#1);
+ \node[ix] at (33,#1){Index};
+ \draw[ar] (40.2,#1)--(44,#1);
+ \node[labeltxt] at (56,#1){#6};}
+% The first stage returns only a region and one integer.
+\foreach \x/\tag/\bg/\q in {17/A0/front/{H0, row 0},53/B2/rear/{H2, row 4}}{
+ \tile{\x-9}{56.25}{7.3}{5.1}{\bg}{\tag}
+ \node[labeltxt] at (\x+4,56.25){\q};
+ \draw[ptr] (\x,53.35)--(\x,50.55);}
+\node[ix,minimum width=69.8mm] at (35,47.4){Index lookup results};
+\draw[frame] (.1,33.2) rectangle (69.9,44.55);
+\draw[subtle] (35,33.2)--(35,44.4);
+\node[labeltxt] at (17,41.6){Front};
+\node[labeltxt] at (53,41.6){Rear};
+\node[sub] at (17,36.4){Group 0};
+\node[sub] at (53,36.4){1 prior row removed};
+\foreach \x in {17,53}{\draw[ar] (\x,32.9)--(\x,29.6);}
+\pane{0}{0}{70}{29.35}{Locate rows on the SSD}
+\draw[subtle] (35,1)--(35,23);
+% Match the H2 row in the offline layout, including the seam left by A2.
+\newcommand{\packedHtwo}[1]{
+ \node[font=\efnt] at (38.85,#1){H2};
+ \foreach \j in {0,1,2}{\tile{45.4+5.6*\j}{#1}{5.6}{3.45}{white}{}}
+ \tile{62.2}{#1}{5.6}{3.45}{rear}{B2}
+ \removed{48.2}{#1}
+ \node[small] at (67.4,#1){\ldots};}
+\newcommand{\frontslots}[1]{
+ \foreach \j in {0,...,7}{\path[draw=rule,fill=other,line width=.40pt] (3.1+3.6*\j,#1-1.98) rectangle ++(3.6,3.96);}
+ \path[draw=ink,fill=front,line width=.73pt] (3.1,#1-1.98) rectangle ++(3.6,3.96);
+ \node[labeltxt] at (4.9,#1){0};}
+\newcommand{\frontgroup}[1]{
+ \node[font=\efnt] at (3.9,#1){G0};
+ \foreach \j in {0,...,3}{\tile{10.6+5.6*\j}{#1}{5.6}{3.45}{front}{A\j}}
+ \focuscell{10.6}{#1}{5.6}{3.45}
+ \node[small] at (32.3,#1){\ldots};}
+\node[sub] at (17.5,19.25){Front region};
+\node[sub] at (52.5,19.25){Rear region};
+\frontgroup{13.6}
+\packedHtwo{13.6}
+\draw[ptr] (10.6,8.6)--(10.6,11.55);
+\draw[ptr] (62.2,8.6)--(62.2,11.55);
+\result{17.5}{5.3}{(Group 0, Head 0)}
+\result{52.5}{5.3}{Row 4 $-$ 1 $=$ Row 3}
+
+\end{scope}
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,7 @@
+{
+  "repository": "https://github.com/enfiskutensykkel/ssd-gpu-dma",
+  "revision": "da5aadeac7390bc649dfec846506cf5efaf39128",
+  "license": "BSD-2-Clause",
+  "scope": "unmodified ABI headers only; NOT a kernel module or libnvm runtime",
+  "verification": "tools/build_io.py PINNED_HEADERS; BaM headers are not ABI-compatible"
+}

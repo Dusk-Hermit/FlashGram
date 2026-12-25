@@ -1,0 +1,66 @@
+\documentclass[border=2pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{fix-cm,tikz}
+\usepackage[lining,semibold]{libertine}
+\usepackage[libertine]{newtxmath}
+\definecolor{ink}{HTML}{303A43}
+\definecolor{rule}{HTML}{9BA6AF}
+\definecolor{grid}{HTML}{DFE4E9}
+\begin{document}
+\begin{tikzpicture}[x=1cm,y=.94cm,every node/.style={text=ink,inner sep=0pt}]
+
+\definecolor{c0}{HTML}{788396}
+\definecolor{c1}{HTML}{008B80}
+\definecolor{c2}{HTML}{C0733C}
+\definecolor{c3}{HTML}{9366AC}
+\definecolor{c4}{HTML}{5089B3}
+\definecolor{c5}{HTML}{C05F74}
+\definecolor{c6}{HTML}{92B676}
+\definecolor{c7}{HTML}{D6B35F}
+\node[rotate=90,font=\fontsize{8.8}{10}\selectfont] at (-0.86000,1.80000) {Fetch time / Layer 0 time};
+\draw[grid,line width=.36pt] (0.00000,0.00000) -- (6.85000,0.00000);
+\node[anchor=east,font=\fontsize{8}{10}\selectfont] at (-0.11000,0.00000) {0};
+\draw[grid,line width=.36pt] (0.00000,1.09091) -- (6.85000,1.09091);
+\node[anchor=east,font=\fontsize{8}{10}\selectfont] at (-0.11000,1.09091) {10};
+\draw[grid,line width=.36pt] (0.00000,2.18182) -- (6.85000,2.18182);
+\node[anchor=east,font=\fontsize{8}{10}\selectfont] at (-0.11000,2.18182) {20};
+\draw[grid,line width=.36pt] (0.00000,3.27273) -- (6.85000,3.27273);
+\node[anchor=east,font=\fontsize{8}{10}\selectfont] at (-0.11000,3.27273) {30};
+\draw[rule,thin] (0.94000,0.00000) -- (0.94000,-0.06500);
+\node[,font=\fontsize{8.2}{10}\selectfont] at (0.94000,-0.25000) {512};
+\draw[rule,thin] (2.32000,0.00000) -- (2.32000,-0.06500);
+\node[,font=\fontsize{8.2}{10}\selectfont] at (2.32000,-0.25000) {1K};
+\draw[rule,thin] (3.70000,0.00000) -- (3.70000,-0.06500);
+\node[,font=\fontsize{8.2}{10}\selectfont] at (3.70000,-0.25000) {2K};
+\draw[rule,thin] (5.08000,0.00000) -- (5.08000,-0.06500);
+\node[,font=\fontsize{8.2}{10}\selectfont] at (5.08000,-0.25000) {4K};
+\draw[rule,thin] (0.00000,0.00000) -- (0.00000,3.60000);
+\draw[rule,thin] (0.00000,0.00000) -- (6.85000,0.00000);
+\node[,font=\fontsize{9}{10}\selectfont] at (3.42500,-0.65000) {New prefill tokens};
+\fill[c1!8] (0.00000,0.00000) rectangle (6.85000,0.10909);
+\draw[ink,dashed,line width=.55pt] (0.00000,0.10909) -- (6.85000,0.10909);
+\draw[c2,line width=1pt,solid] (0.94000,0.29530) -- (2.32000,0.35938) -- (3.70000,0.49561) -- (5.08000,0.60330);
+\fill[c2] (0.94000,0.29530) circle[radius=1.65pt];
+\fill[c2] (2.32000,0.35938) circle[radius=1.65pt];
+\fill[c2] (3.70000,0.49561) circle[radius=1.65pt];
+\fill[c2] (5.08000,0.60330) circle[radius=1.65pt];
+\node[anchor=west,fill=white,inner ysep=0.5pt,text=c2,font=\fontsize{8.55}{10}\selectfont] at (5.45000,0.64830) {Host relay};
+\node[anchor=east,fill=white,inner sep=.35pt,text=c2,font=\fontsize{7.4}{10}\selectfont] at (0.81000,0.40030) {2.71};
+\node[fill=white,inner sep=.4pt,text=c2,font=\fontsize{7.5}{10}\selectfont] at (5.08000,0.83330) {5.53};
+\draw[c3,line width=1pt,dashed] (0.94000,1.40154) -- (2.32000,1.66401) -- (3.70000,2.28357) -- (5.08000,2.82157);
+\fill[c3] (0.88800,1.34954) rectangle (0.99200,1.45354);
+\fill[c3] (2.26800,1.61201) rectangle (2.37200,1.71601);
+\fill[c3] (3.64800,2.23157) rectangle (3.75200,2.33557);
+\fill[c3] (5.02800,2.76957) rectangle (5.13200,2.87357);
+\node[anchor=west,fill=white,inner ysep=0.5pt,text=c3,font=\fontsize{8.55}{10}\selectfont] at (5.45000,2.82157) {GDS};
+\node[fill=white,inner sep=.4pt,text=c3,font=\fontsize{7.5}{10}\selectfont] at (0.94000,1.63154) {12.85};
+\node[fill=white,inner sep=.4pt,text=c3,font=\fontsize{7.5}{10}\selectfont] at (5.08000,3.05157) {25.86};
+\draw[c1,line width=1pt,solid] (0.94000,0.20168) -- (2.32000,0.19102) -- (3.70000,0.25321) -- (5.08000,0.25638);
+\fill[c1] (0.94000,0.20168) circle[radius=1.65pt];
+\fill[c1] (2.32000,0.19102) circle[radius=1.65pt];
+\fill[c1] (3.70000,0.25321) circle[radius=1.65pt];
+\fill[c1] (5.08000,0.25638) circle[radius=1.65pt];
+\node[anchor=west,fill=white,inner ysep=0.5pt,text=c1,font=\fontsize{8.55}{10}\selectfont] at (5.45000,0.33038) {FlashGram};
+\node[anchor=east,fill=white,inner sep=.35pt,text=c1,font=\fontsize{7.4}{10}\selectfont] at (0.81000,0.16668) {1.85};
+\node[anchor=east,fill=white,inner sep=.4pt,text=c1,font=\fontsize{7.4}{10}\selectfont] at (4.84000,0.41638) {2.35};
+\end{tikzpicture}\end{document}

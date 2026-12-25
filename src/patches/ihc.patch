@@ -1,0 +1,14 @@
+# Modified by the FlashGram authors to check iHC support on the target GPU.
+--- a/vllm/_custom_ops.py
++++ b/vllm/_custom_ops.py
+@@ -2330,7 +2330,9 @@
+ 
+ def hy_v4_ihc_boundary_supported(hc_mult: int, hidden_size: int) -> bool:
+     return (
+-        hc_mult == 4
++        current_platform.is_cuda()
++        and current_platform.has_device_capability(90)
++        and hc_mult == 4
+         and hidden_size % 64 == 0
+         and hidden_size <= 8192
+         and hasattr(torch.ops._C, "hy_v4_ihc_boundary")

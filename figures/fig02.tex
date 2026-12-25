@@ -1,0 +1,128 @@
+\documentclass[border=2pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc}
+\definecolor{ink}{HTML}{291F1C}
+\definecolor{paper}{HTML}{FAFAFA}
+\definecolor{line}{HTML}{D0C3BD}
+\definecolor{structure}{HTML}{818C89}
+\definecolor{plan}{HTML}{F2F2F2}
+\definecolor{memory}{HTML}{F2F2F2}
+\definecolor{storage}{HTML}{E8D8DA}
+\definecolor{engine}{HTML}{F2F2F2}
+\definecolor{slot}{HTML}{A5B2B2}
+\definecolor{membar}{HTML}{A6BAA4}
+\definecolor{diskbar}{HTML}{D39A93}
+\definecolor{accent}{HTML}{AC7585}
+\renewcommand{\familydefault}{\sfdefault}
+\tikzset{
+ every node/.style={text=ink,font=\sffamily\fontsize{8.2}{9.0}\selectfont,align=center,inner sep=2pt,outer sep=.4pt},
+ bold/.style={font=\sffamily\bfseries\fontsize{8.3}{9.1}\selectfont},
+ sm/.style={font=\sffamily\fontsize{7.6}{8.3}\selectfont},
+ base/.style={line width=.62pt,rounded corners=1.8pt},
+ op/.style={base,draw=structure,fill=plan,minimum height=.67cm,inner xsep=2.6pt},
+ mem/.style={base,draw=structure,fill=memory},
+ disk/.style={base,draw=structure,fill=storage,minimum height=.55cm,inner xsep=4pt},
+ flow/.style={draw=ink,-{Stealth[length=1.35mm,width=1mm]},line width=.64pt},
+ guide/.style={flow,draw=structure!75!ink,line width=.53pt},
+ ctl/.style={flow,draw=ink,dash pattern=on 2.6pt off 1.6pt},
+ data/.style={flow,draw=accent,line width=1.15pt,rounded corners=2pt},
+ stage/.style={text=ink,bold,anchor=west,inner xsep=0pt},
+ number/.style={font=\sffamily\bfseries\fontsize{7}{7}\selectfont,text=paper,fill=ink,circle,inner sep=0pt,minimum size=.27cm},
+}
+\newcommand{\slots}[3]{\foreach \k in {0,...,#3}{\pgfmathsetmacro{\sx}{#1+.17*\k}
+  \ifnum\k<2 \def\tone{slot}\else\def\tone{paper}\fi
+  \path[draw=structure,fill=\tone,line width=.35pt] (\sx,#2) rectangle ++(.17,.15);}}
+\newcommand{\lane}[3]{\path[fill=#3] (.02,#1-.29) rectangle ++(.07,.58);
+  \node[stage] at (.18,#1) {#2};}
+\begin{document}
+\begin{tikzpicture}[x=1cm,y=1cm]
+\path[fill=paper] (-.10,.07) rectangle (18.85,5.83);
+\node[anchor=west,font=\sffamily\bfseries\fontsize{10.5}{11.5}\selectfont,inner sep=0pt] at (.04,5.57) {One batch through FlashGram};
+\foreach \y in {3.91,1.35}{\draw[draw=line,line width=.45pt] (0,\y)--(18.78,\y);}
+\lane{4.55}{GPU\\planning}{slot}
+\lane{2.59}{GPU\\memory}{memory}
+\lane{.75}{NVMe\\SSD}{diskbar}
+% Numbering is set in a separate band, clear of the node outlines.
+\node[op] (in) at (2.20,4.55) {Token /\\head rows};
+\node[op] (dedup) at (4.07,4.55) {Deduplicate};
+\node[op] (probe) at (6.09,4.55) {Probe hybrid\\cache};
+\node[op] (map) at (8.00,4.55) {Map misses};
+\node[op] (merge) at (9.94,4.55) {Coalesce\\2 KiB units};
+\node[mem,fill=plan,bold,minimum height=.46cm] (warp) at (12.04,4.55) {I/O warp};
+\node[op] (restore) at (16.45,4.55) {Restore\\row order};
+\node[op] (out) at (18.19,4.55) {Engram};
+\foreach \a/\b in {in/dedup,dedup/probe,probe/map,map/merge,merge/warp,restore/out}
+ \draw[flow] (\a.east)--(\b.west);
+\foreach \n/\obj in {1/dedup,2/probe,3/map,4/merge,7/restore}
+ \node[number] at ([xshift=3pt,yshift=6pt]\obj.north west) {\n};
+\draw[data] (probe.north)--(6.09,5.49)--(16.45,5.49)--(restore.north);
+\node[fill=paper,bold,inner xsep=4pt] at (11.10,5.49) {Cache hit};
+% The fork enters both cache cards from the right; neither route traverses a label.
+\foreach \y/\str/\name in {3.07/Fixed cache/fixed,2.04/Dynamic cache/dynamic}{
+ \node[mem,minimum width=2.47cm,minimum height=.78cm] (\name) at (3.84,\y) {};
+ \node[bold] at (3.84,\y+.13) {\str};
+ \slots{3.40}{\y-.22}{4}
+}
+\draw[guide] (probe.south)--(6.09,3.67)--(5.37,3.67)|-(fixed.east);
+\draw[guide] (5.37,3.07)|-(dynamic.east);
+% Two compact tables align repeated identifiers without running arrows through text.
+\node[mem,minimum width=2.56cm,minimum height=1.63cm] (index) at (7.31,2.56) {};
+\node[bold] at (7.31,3.12) {Per-head index};
+\foreach \y/\row/\unit in {2.73/A/X,2.38/B/Y,2.03/C/X}{
+ \node[sm,anchor=east] (l) at (7.03,\y) {row \row};
+ \node[sm,anchor=west] (r) at (7.58,\y) {unit \unit};
+ \draw[guide] ([xshift=1pt]l.east)--([xshift=-1pt]r.west);
+}
+\draw[guide] (map.south)--(8,3.65)-|(index.north);
+\node[mem,minimum width=2.13cm,minimum height=1.63cm] (units) at (9.96,2.56) {};
+\node[bold] at (9.96,3.12) {Read requests};
+\foreach \y/\rows/\unit in {2.62/{A, C}/X,2.15/B/Y}{
+ \node[sm,anchor=east] (l) at (9.72,\y) {\rows};
+ \node[sm,anchor=west] (r) at (10.06,\y) {read \unit};
+ \draw[guide] (l.east)--(r.west);
+}
+\draw[guide] (merge.south)--(units.north);
+\draw[flow] (index.east)--(units.west);
+% Queue command, completion notification and vector DMA use separate ports.
+\path[base,draw=structure,fill=engine] (11.46,1.56) rectangle (15.32,3.64);
+\node[bold,anchor=west,inner xsep=0pt] at (12.67,3.40) {GPU I/O engine};
+\node[mem,minimum width=1.00cm,minimum height=.37cm] (submit) at (12.04,2.96) {Submit};
+\node[number] at (11.65,3.40) {5};
+\draw[ctl] (warp.south)--(submit.north);
+\draw[flow] (units.east)--(11.18,2.56)|-(submit.west);
+\foreach \x/\name in {12.04/SQ,13.17/CQ}{
+ \begin{scope}[shift={(\x,2.12)}]
+  \foreach \k in {0,...,7}{
+   \pgfmathsetmacro{\ang}{90-45*\k}
+   \ifcase\k\def\tone{slot}\or\def\tone{membar}\else\def\tone{paper}\fi
+   \path[fill=\tone,draw=structure,line width=.42pt]
+     (\ang:.39) arc[start angle=\ang,delta angle=-45,radius=.39] -- (\ang-45:.265)
+     arc[start angle=\ang-45,delta angle=45,radius=.265] -- cycle;
+  }
+  \node[bold] at (0,0) {\name};
+ \end{scope}
+}
+\draw[ctl] (submit.south)--(12.04,2.53);
+\node[mem,minimum width=1.46cm,minimum height=.77cm] (dma) at (14.43,2.14) {};
+\node[sm] at (14.43,2.26) {DMA slots}; \slots{14.09}{1.93}{3}
+\node[mem,minimum width=1.52cm,minimum height=.64cm] (extract) at (16.45,2.14) {Extract\\vectors};
+\draw[data] (dma.east)--(extract.west);
+\draw[data] (extract.north)--(restore.south);
+% SSD components sit on one baseline. Keep annotation text above horizontal wires.
+\node[disk] (bell) at (10.46,.62) {Doorbell};
+\node[disk,minimum width=2.12cm] (ctlr) at (13.17,.62) {\hspace{.25cm}Controller};
+\node[number] at (12.32,.62) {6};
+\node[disk,minimum width=3.03cm] (ssd) at (16.80,.62) {Grouped front\; |\; Packed rear};
+\node[sm] at (16.80,1.11) {Aligned 2 KiB units};
+\draw[ctl] (submit.south west)--(11.52,2.70)--(11.34,2.70)--(11.34,1.15)-|(bell.north);
+\draw[ctl] (bell.east)--(ctlr.west);
+\draw[ctl] (ctlr.north)--(13.17,1.71);
+\node[sm,anchor=east] at (13.08,1.16) {post CQ};
+\draw[data] (ssd.west)--(ctlr.east);
+\draw[data] ([xshift=13pt]ctlr.north)--++(0,.18)-|(dma.south);
+
+\draw[ctl] (2.70,.64)--(3.35,.64); \node[anchor=west,sm] at (3.42,.64) {NVMe control};
+\draw[data] (5.68,.64)--(6.33,.64); \node[anchor=west,sm] at (6.40,.64) {Vectors};
+\end{tikzpicture}
+\end{document}

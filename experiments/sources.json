@@ -1,0 +1,26 @@
+{
+  "terminalbench": {
+    "repository": "yoonholee/terminalbench-trajectories",
+    "revision": "04e8940f5b6736a7ce8d22224fe2f2af74163ed2"
+  },
+  "tau2": {
+    "repository": "AgentSuite/tau2-bench-trajectories",
+    "revision": "07264f1d253a618fc20966670eddc44246212916"
+  },
+  "openresearcher": {
+    "repository": "OpenResearcher/OpenResearcher-Dataset",
+    "revision": "1edca18c5d7c9c105762da4f3c5c2b83855b3c6e"
+  },
+  "toucan": {
+    "repository": "Agent-Ark/Toucan-1.5M",
+    "revision": "0df3cf37f2abefb380370cfb02eabea2a35ae782"
+  },
+  "open-swe": {
+    "repository": "nvidia/Open-SWE-Traces",
+    "revision": "4fa4c2ae9afc6b397bc50391d43450c79993c138"
+  },
+  "terminalbench-atif": {
+    "repository": "harborframework/terminal-bench-2-leaderboard",
+    "revision": "572b2614be2c0cb2527e14f5b1e4026f1072e6c1"
+  }
+}

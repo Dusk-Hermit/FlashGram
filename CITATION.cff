@@ -1,0 +1,41 @@
+cff-version: 1.2.0
+message: Please cite the accompanying paper and identify the commit used in your experiments.
+type: software
+title: FlashGram
+authors:
+- given-names: Boyuan
+  family-names: Zhang
+- given-names: Kai
+  family-names: Zhang
+- given-names: Yanfei
+  family-names: Wang
+- given-names: Yongqiang
+  family-names: Yang
+- given-names: Zhenying
+  family-names: He
+- given-names: Yinan
+  family-names: Jing
+- given-names: Xiaoyang
+  family-names: Wang
+repository-code: https://github.com/Dusk-Hermit/FlashGram
+license: Apache-2.0
+preferred-citation:
+  type: unpublished
+  title: 'FlashGram: Serving Engram Tables for LLM Agents with GPU-Initiated SSD Reads'
+  authors:
+  - given-names: Boyuan
+    family-names: Zhang
+  - given-names: Kai
+    family-names: Zhang
+  - given-names: Yanfei
+    family-names: Wang
+  - given-names: Yongqiang
+    family-names: Yang
+  - given-names: Zhenying
+    family-names: He
+  - given-names: Yinan
+    family-names: Jing
+  - given-names: Xiaoyang
+    family-names: Wang
+  year: 2026
+  url: https://github.com/Dusk-Hermit/FlashGram/blob/main/FlashGram.pdf

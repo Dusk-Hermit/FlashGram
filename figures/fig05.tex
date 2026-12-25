@@ -1,0 +1,62 @@
+\documentclass[border=3pt]{standalone}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\definecolor{ink}{HTML}{253545}
+\definecolor{blue}{HTML}{155C9B}
+\definecolor{orange}{HTML}{B74B1D}
+\definecolor{sea}{HTML}{096E61}
+\tikzset{val/.style={font=\sffamily\footnotesize\bfseries,fill=white,inner sep=1.0pt}}
+\begin{document}
+\begin{tikzpicture}
+\begin{axis}[
+ width=15.9cm,height=5.22cm,scale only axis,
+ axis lines*=left,axis line style={ink},tick align=outside,
+ xmin=-0.27,xmax=16.45,xtick={0,...,16},
+ xticklabels={1,2,4,8,16,32,64,128,256,512,1K,2K,4K,8K,16K,32K,64K},
+ ymode=log,ymin=0.069,ymax=90,minor y tick num=0,
+ ytick={0.1,0.2,0.5,1,2,5,10,20,50},yticklabels={0.1,0.2,0.5,1,2,5,10,20,50},
+ tick label style={font=\sffamily\footnotesize,text=ink},label style={font=\sffamily\small,text=ink},
+ xlabel={New tokens per forward pass ($B$ for decode, $q$ for prefill)},
+ ylabel={Raw read demand (MIOPS)},ymajorgrids,grid style={ink!13},
+ legend style={at={(0.5,1.025)},anchor=south,font=\sffamily\footnotesize,draw=none,
+ cells={anchor=west},column sep=4pt,row sep=2pt},legend columns=5,clip=false]
+\draw[dash pattern=on 6pt off 2pt on 1pt off 2pt,sea,semithick] (axis cs:-.27,2.078) -- (axis cs:16.45,2.078);
+\node[anchor=south west,text=sea,font=\sffamily\footnotesize] at (axis cs:-.2,2.078) {SSD (2 KiB): 2.078};
+\addlegendimage{empty legend}
+\addlegendentry{\textcolor{blue}{\textbf{Qwen3-4B}}}
+\addlegendimage{blue,line width=1pt,solid,mark=*,mark size=1.77pt,mark options={solid,draw=white,line width=.4pt}}
+\addlegendentry{Prefill (0)}
+\addlegendimage{blue,solid,line width=.85pt,mark=*,mark size=3.15pt,mark options={solid,fill=white,line width=.65pt}}
+\addlegendentry{Prefill (64K)}
+\addlegendimage{blue,line width=1pt,dash pattern=on 5pt off 2.5pt,mark=diamond*,mark size=2.55pt,mark options={solid,draw=white,line width=.22pt}}
+\addlegendentry{Decode (1K)}
+\addlegendimage{blue,line width=1pt,dash pattern=on 1.4pt off 1.55pt,mark=square*,mark size=2.65pt,mark options={solid,fill=white,line width=.7pt}}
+\addlegendentry{Decode (8K)}
+\addlegendimage{empty legend}
+\addlegendentry{\textcolor{orange}{\textbf{Qwen3.8-Flash-Next}}}
+\addlegendimage{orange,line width=1pt,solid,mark=*,mark size=1.77pt,mark options={solid,draw=white,line width=.4pt}}
+\addlegendentry{Prefill (0)}
+\addlegendimage{orange,solid,line width=.85pt,mark=*,mark size=3.15pt,mark options={solid,fill=white,line width=.65pt}}
+\addlegendentry{Prefill (64K)}
+\addlegendimage{orange,line width=1pt,dash pattern=on 5pt off 2.5pt,mark=diamond*,mark size=2.55pt,mark options={solid,draw=white,line width=.22pt}}
+\addlegendentry{Decode (1K)}
+\addlegendimage{orange,line width=1pt,dash pattern=on 1.4pt off 1.55pt,mark=square*,mark size=2.65pt,mark options={solid,fill=white,line width=.7pt}}
+\addlegendentry{Decode (8K)}
+\addplot[forget plot,blue,solid,line width=.85pt,mark=*,mark size=3.15pt,mark options={solid,fill=white,line width=.65pt}] coordinates {(7,0.97442144) (8,2.22006381) (9,4.38236102) (10,8.44661468) (11,10.59778129) (12,12.94105738) (13,15.51374136) (14,15.56846186) (15,14.59864375) (16,12.51864345)};
+\addplot[forget plot,orange,solid,line width=.85pt,mark=*,mark size=3.15pt,mark options={solid,fill=white,line width=.65pt}] coordinates {(7,1.33222315) (8,2.59993503) (9,4.90496613) (10,7.43667220) (11,12.46591357) (12,17.53304582) (13,19.20912405) (14,21.00771396) (15,22.06040759) (16,22.63696289)};
+\addplot[forget plot,blue,line width=1pt,dash pattern=on 1.4pt off 1.55pt,mark=square*,mark size=2.65pt,mark options={solid,fill=white,line width=.7pt}] coordinates {(0,0.15625000) (1,0.28582317) (2,0.55473372) (3,0.99999999) (4,1.57563025) (5,2.44299673) (6,3.21543407) (7,4.32900436) (8,3.97877980) (9,5.02828420)};
+\addplot[forget plot,orange,line width=1pt,dash pattern=on 1.4pt off 1.55pt,mark=square*,mark size=2.65pt,mark options={solid,fill=white,line width=.7pt}] coordinates {(0,0.10146104) (1,0.17857143) (2,0.30991736) (3,0.46875001) (4,0.71022727) (5,0.99009904) (6,1.55118920) (7,2.50941030)};
+\addplot[forget plot,blue,line width=1pt,solid,mark=*,mark size=1.77pt,mark options={solid,draw=white,line width=.4pt}] coordinates {(7,8.66738895) (8,16.21073950) (9,25.43720183) (10,38.39232144) (11,40.22627333) (12,50.54294258) (13,52.29826332) (14,48.26091059) (15,40.03753503) (16,28.55270672)};
+\addplot[forget plot,orange,line width=1pt,solid,mark=*,mark size=1.77pt,mark options={solid,draw=white,line width=.4pt}] coordinates {(7,1.51429114) (8,2.88080661) (9,5.34580693) (10,8.09716611) (11,13.09864933) (12,17.58483305) (13,19.35581446) (14,21.23996601) (15,22.40210009) (16,22.93405946)};
+\addplot[forget plot,blue,line width=1pt,dash pattern=on 5pt off 2.5pt,mark=diamond*,mark size=2.55pt,mark options={solid,draw=white,line width=.22pt}] coordinates {(0,0.17755682) (1,0.34215328) (2,0.67446042) (3,1.21359225) (4,1.92307692) (5,3.44827591) (6,6.68151449) (7,10.92896167) (8,14.44043300) (9,19.88401004) (10,24.01200565) (11,23.95807331)};
+\addplot[forget plot,orange,line width=1pt,dash pattern=on 5pt off 2.5pt,mark=diamond*,mark size=2.55pt,mark options={solid,draw=white,line width=.22pt}] coordinates {(0,0.10059013) (1,0.17722118) (2,0.30838816) (3,0.46992480) (4,0.70224718) (5,1.02389078) (6,1.56576197) (7,2.52525247) (8,4.21052633)};
+\node[val,text=blue,right=3pt] at (axis cs:11,23.95807331) {24.0};
+\node[val,text=blue,above=3pt] at (axis cs:13,52.29826332) {52.3};
+\node[val,text=blue,above=3pt] at (axis cs:16,28.55270672) {28.6};
+\node[val,text=orange,below right=1.6pt] at (axis cs:16.07,22.93405946) {22.9};
+
+\node[val,text=blue,below=4pt] at (axis cs:14,15.56846186) {15.6};
+\node[val,text=blue,below=4pt] at (axis cs:16,12.51864345) {12.5};
+\end{axis}
+\end{tikzpicture}
+\end{document}

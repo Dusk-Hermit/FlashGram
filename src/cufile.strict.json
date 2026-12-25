@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "properties": {
+    "allow_compat_mode": false,
+    "force_compat_mode": false,
+    "rdma_dynamic_routing": false,
+    "gpu_bounce_buffer_slab_config": {
+      "slab_size_kb": [
+        64
+      ],
+      "slab_count": [
+        64
+      ]
+    }
+  },
+  "execution": {
+    "max_io_threads": 32
+  }
+}

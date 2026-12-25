@@ -1,0 +1,1595 @@
+# Modified by the FlashGram authors for sparse attention and backend selection on SM80.
+--- /dev/null
++++ b/vllm/models/hy_v4_flash/nvidia/ada.py
+@@ -0,0 +1,111 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""HY4 Flash's learnable sinks on the SM89 Triton sparse MLA backend."""
++
++from typing import Any
++
++import torch
++
++from vllm.platforms.interface import DeviceCapability
++from vllm.v1.attention.backends.mla.sparse_utils import flat_kv_row_view
++from vllm.v1.attention.backends.mla.triton_mla_sparse import (
++    TritonMLASparseBackend,
++    TritonMLASparseImpl,
++    TritonMLASparseMetadataBuilder,
++)
++from vllm.v1.attention.ops.triton_mla_sparse import triton_mla_sparse_fwd
++
++
++def apply_attention_sink(
++    out: torch.Tensor, lse: torch.Tensor, sinks: torch.Tensor
++) -> None:
++    """Add a zero-value sink per head to the natural-log softmax normalizer."""
++    weights = torch.sigmoid(lse - sinks).masked_fill_(torch.isneginf(lse), 0)
++    out.mul_(weights.unsqueeze(-1))
++
++
++class HYV4FlashAdaMetadataBuilder(TritonMLASparseMetadataBuilder):
++    def __init__(self, kv_cache_spec, layer_names, vllm_config, device):
++        super().__init__(kv_cache_spec, layer_names, vllm_config, device)
++        layer = vllm_config.compilation_config.static_forward_context[layer_names[0]]
++        assert layer.topk_buffer_width is not None
++        self.topk_tokens = layer.topk_buffer_width
++
++
++class HYV4FlashAdaImpl(TritonMLASparseImpl):
++    supports_dense_mha_prefill = False
++
++    def __init__(
++        self,
++        *args: Any,
++        sliding_window: int | None = None,
++        sinks: torch.Tensor,
++        **kwargs: Any,
++    ) -> None:
++        # The model's window indexer already supplies only the causal window.
++        super().__init__(*args, sliding_window=None, **kwargs)
++        if sinks.dtype != torch.float32 or sinks.shape != (self.num_heads,):
++            raise ValueError("HY4 Flash requires one FP32 attention sink per head")
++        self.sinks = sinks
++
++    def _forward_mqa_kernel(
++        self,
++        q,
++        kv_cache,
++        topk_indices,
++        valid_counts,
++        *,
++        layer,
++        block_size,
++        is_decode,
++    ):
++        q_tensor = torch.cat(q, dim=-1) if isinstance(q, tuple) else q
++        kv_rows, _ = flat_kv_row_view(kv_cache, block_size)
++        out, lse = triton_mla_sparse_fwd(
++            q_tensor,
++            kv_rows,
++            topk_indices,
++            sm_scale=self.scale,
++            kv_lora_rank=self.kv_lora_rank,
++            return_lse=True,
++        )
++        assert lse is not None
++        apply_attention_sink(out, lse, self.sinks)
++        return (
++            out,
++            torch.logaddexp(lse, self.sinks)
++            if self.need_to_return_lse_for_decode
++            else None,
++        )
++
++
++class HYV4FlashAdaBackend(TritonMLASparseBackend):
++    @classmethod
++    def supports_compute_capability(cls, capability: DeviceCapability) -> bool:
++        return capability in (DeviceCapability(8, 0), DeviceCapability(8, 9))
++
++    @classmethod
++    def supports_sink(cls) -> bool:
++        return True
++
++    @classmethod
++    def supports_pcp(cls) -> bool:
++        return False
++
++    @classmethod
++    def supports_dcp(cls) -> bool:
++        return False
++
++    @staticmethod
++    def get_builder_cls():
++        return HYV4FlashAdaMetadataBuilder
++
++    @staticmethod
++    def get_impl_cls():
++        return HYV4FlashAdaImpl
++
++
++class HYV4FlashAdaSWABackend(HYV4FlashAdaBackend):
++    @classmethod
++    def supports_sliding_window(cls) -> bool:
++        return True
+--- a/vllm/models/hy_v4_flash/nvidia/attention.py
++++ b/vllm/models/hy_v4_flash/nvidia/attention.py
+@@ -24,6 +24,7 @@
+ from vllm.models.hy_v4.nvidia.attention import HYV4MLAAttention
+ from vllm.models.hy_v4_flash.configs import SLIDING_ATTENTION
+ from vllm.platforms import current_platform
++from vllm.v1.attention.backends.registry import AttentionBackendEnum
+ 
+ from .compressed_indexer import FlashCompressedIndexer
+ from .swa import FlashSparseBackend, FlashSWABackend, FlashWindowIndexer
+@@ -78,9 +79,45 @@
+         self.gated_mla = config.gated_mla
+         self.learnable_sink = config.learnable_sink
+         capability = current_platform.get_device_capability()
+-        if capability is None or capability.major not in (9, 10):
++        if not current_platform.is_cuda() or capability is None:
++            raise NotImplementedError("HY4 Flash attention requires NVIDIA CUDA")
++        if (current_platform.is_device_capability(80) or current_platform.is_device_capability(89)):
++            if (
++                vllm_config.attention_config.backend
++                != AttentionBackendEnum.TRITON_MLA_SPARSE
++            ):
++                raise NotImplementedError(
++                    "HY4 Flash on Ada requires --attention-backend TRITON_MLA_SPARSE"
++                )
++            if vllm_config.attention_config.hisparse_config is not None:
++                raise NotImplementedError("HY4 Flash on Ada does not support HiSparse")
++            if vllm_config.speculative_config is not None:
++                raise NotImplementedError(
++                    "HY4 Flash on Ada does not support speculative decoding"
++                )
++            parallel = vllm_config.parallel_config
++            if (
++                max(
++                    parallel.decode_context_parallel_size,
++                    parallel.prefill_context_parallel_size,
++                )
++                > 1
++            ):
++                raise NotImplementedError(
++                    "HY4 Flash on Ada does not support context parallelism"
++                )
++            from .ada import HYV4FlashAdaBackend, HYV4FlashAdaSWABackend
++
++            attn_backend = (
++                HYV4FlashAdaSWABackend if self.is_window_layer else HYV4FlashAdaBackend
++            )
++        elif capability.major in (9, 10):
++            attn_backend = (
++                FlashSWABackend if self.is_window_layer else FlashSparseBackend
++            )
++        else:
+             raise NotImplementedError(
+-                "Flash MLA requires Hopper or Blackwell data-center GPUs"
++                "HY4 Flash attention requires Hopper, data-center Blackwell, or Ada"
+             )
+         if self.kv_lora_rank != 512 or self.qk_rope_head_dim != 64:
+             raise ValueError("Flash sparse MLA requires latent512 + rotary64 KV")
+@@ -184,9 +221,7 @@
+             use_sparse=True,
+             indexer=self.indexer,
+             topk_indices_buffer=self.indexer.topk_indices_buffer,
+-            attn_backend=FlashSWABackend
+-            if self.is_window_layer
+-            else FlashSparseBackend,
++            attn_backend=attn_backend,
+             sliding_window=config.sliding_window if self.is_window_layer else None,
+             sinks=self.learnable_sink_param,
+         )
+--- a/vllm/models/hy_v4_flash/nvidia/compressed_indexer.py
++++ b/vllm/models/hy_v4_flash/nvidia/compressed_indexer.py
+@@ -16,8 +16,6 @@
+ )
+ from vllm.platforms import current_platform
+ from vllm.utils.deep_gemm import (
+-    fp8_fp4_paged_mqa_logits,
+-    get_paged_mqa_logits_metadata,
+     has_deep_gemm,
+     mqa_logits_mx_inputs,
+     mqa_logits_use_mx_scales,
+@@ -26,6 +24,7 @@
+ from vllm.utils.platform_utils import num_compute_units
+ 
+ from ..common.indexpool_cache import POOL_PAGE_SIZE, IndexPoolCache, IndexPoolMetadata
++from .indexpool_mqa import score_indexpool_groups
+ from .indexpool_ops import pool_quantize_write, quantize_query, select_expand_groups
+ from .indexpool_prepare import prepare_groups, write_tails
+ 
+@@ -33,7 +32,10 @@
+ class FlashCompressedIndexer(nn.Module):
+     def __init__(self, vllm_config, config, topk_indices_buffer, prefix):
+         super().__init__()
+-        if not has_deep_gemm():
++        self.use_triton = (
++            current_platform.is_cuda() and (current_platform.is_device_capability(80) or current_platform.is_device_capability(89))
++        )
++        if not self.use_triton and not has_deep_gemm():
+             raise RuntimeError("Flash IndexPool requires DeepGEMM paged MQA")
+         self.ratio = config.compressed_indexer_compress_ratio
+         self.group_budget = config.compressed_indexer_group_topk - 1
+@@ -90,7 +92,7 @@
+             self.ratio,
+             tail=True,
+         )
+-        self.num_sms = num_compute_units()
++        self.num_sms = 0 if self.use_triton else num_compute_units()
+         self.varlen = current_platform.is_device_capability_family(100)
+ 
+     def forward(self, hidden_states, q_c, positions, rope=None):
+@@ -183,22 +185,17 @@
+             bounds = upper[begin:end]
+             lengths = score_lengths[begin:end]
+             indices = owner[begin:end] if self.varlen else None
+-            schedule = get_paged_mqa_logits_metadata(
+-                lengths, POOL_PAGE_SIZE, self.num_sms, indices=indices
+-            )
+-            table = token_table[begin:end]
+-            logits = fp8_fp4_paged_mqa_logits(
+-                (
+-                    quant_q[begin:end],
+-                    mx_scales[begin:end] if mx_scales is not None else None,
+-                ),
+-                cache.unsqueeze(2),
++            logits = score_indexpool_groups(
++                quant_q[begin:end],
++                mx_scales[begin:end] if mx_scales is not None else None,
++                cache,
+                 weights[begin:end],
+                 lengths,
+-                table,
+-                schedule,
+-                max_model_len=width,
+-                indices=indices,
++                token_table[begin:end],
++                width,
++                self.num_sms,
++                indices,
++                use_triton=self.use_triton,
+             )
+             select_expand_groups(
+                 logits,
+--- /dev/null
++++ b/vllm/models/hy_v4_flash/nvidia/indexpool_mqa.py
+@@ -0,0 +1,49 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""Paged FP8 scoring for HY4 Flash's compressed IndexPool."""
++
++import torch
++
++from vllm.utils.deep_gemm import (
++    fp8_fp4_paged_mqa_logits,
++    get_paged_mqa_logits_metadata,
++)
++
++
++def score_indexpool_groups(
++    q: torch.Tensor,
++    q_scales: torch.Tensor | None,
++    cache: torch.Tensor,
++    weights: torch.Tensor,
++    lengths: torch.Tensor,
++    table: torch.Tensor,
++    width: int,
++    num_sms: int,
++    indices: torch.Tensor | None,
++    *,
++    use_triton: bool,
++) -> torch.Tensor:
++    """Score compressed groups without changing the IndexPool cache layout."""
++    kv = cache.unsqueeze(2)
++    if use_triton:
++        from vllm.v1.attention.ops.mqa_logits_triton import fp8_paged_mqa_logits_triton
++
++        # On Ada the query scale is folded into weights, and each cache
++        # page stores FP8 keys followed by FP32 scales. The block table
++        # already has one row per query, so no request-owner map is needed.
++        assert q_scales is None and indices is None
++        return fp8_paged_mqa_logits_triton(q, kv, weights, lengths, table, width)
++
++    schedule = get_paged_mqa_logits_metadata(
++        lengths, cache.shape[1], num_sms, indices=indices
++    )
++    return fp8_fp4_paged_mqa_logits(
++        (q, q_scales),
++        kv,
++        weights,
++        lengths,
++        table,
++        schedule,
++        max_model_len=width,
++        indices=indices,
++    )
+--- a/vllm/models/hy_v4_flash/nvidia/indexpool_ops.py
++++ b/vllm/models/hy_v4_flash/nvidia/indexpool_ops.py
+@@ -11,6 +11,7 @@
+ import torch
+ 
+ from vllm.model_executor.layers.indexer_topk import SparseIndexerTopk
++from vllm.v1.attention.ops.common import f32_to_e4m3_uint8
+ from vllm.triton_utils import tl, tldevice, triton
+ from vllm.utils.math_utils import round_up
+ 
+@@ -100,10 +101,10 @@
+     ratio = tldevice.div_rn(tl.maximum(amax, 1e-4), 448.0)
+     scale = tldevice.exp2(tldevice.ceil(tldevice.log2(ratio)))
+     inverse = (1.0 / scale)[:, None]
+-    q0 = tl.clamp(y0 * inverse, -448.0, 448.0).to(tl.float8e4nv)
+-    q1 = tl.clamp(y1 * inverse, -448.0, 448.0).to(tl.float8e4nv)
+-    q2 = tl.clamp(y2 * inverse, -448.0, 448.0).to(tl.float8e4nv)
+-    q3 = tl.clamp(y3 * inverse, -448.0, 448.0).to(tl.float8e4nv)
++    q0 = f32_to_e4m3_uint8(y0 * inverse)
++    q1 = f32_to_e4m3_uint8(y1 * inverse)
++    q2 = f32_to_e4m3_uint8(y2 * inverse)
++    q3 = f32_to_e4m3_uint8(y3 * inverse)
+     return q0, q1, q2, q3, scale
+ 
+ 
+--- a/vllm/v1/attention/backends/registry.py
++++ b/vllm/v1/attention/backends/registry.py
+@@ -95,6 +95,9 @@
+         "FlashInferMLASparseSM90Backend"
+     )
+     TRITON_MLA = "vllm.v1.attention.backends.mla.triton_mla.TritonMLABackend"
++    TRITON_MLA_SPARSE = (
++        "vllm.v1.attention.backends.mla.triton_mla_sparse.TritonMLASparseBackend"
++    )
+     CUTLASS_MLA = "vllm.v1.attention.backends.mla.cutlass_mla.CutlassMLABackend"
+     FLASHMLA = "vllm.v1.attention.backends.mla.flashmla.FlashMLABackend"
+     FLASHMLA_SPARSE = (
+--- /dev/null
++++ b/vllm/v1/attention/backends/mla/triton_mla_sparse.py
+@@ -0,0 +1,249 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""Triton sparse MLA attention backend for CUDA SM80+ (including Ampere)."""
++
++from dataclasses import dataclass
++from typing import Any, ClassVar
++
++import torch
++
++from vllm.config import VllmConfig
++from vllm.config.cache import CacheDType
++from vllm.model_executor.layers.attention.sparse_mla_attention import (
++    SparseMLACommonImpl,
++    SparseMLACommonMetadata,
++    SparseMLACommonMetadataBuilder,
++)
++from vllm.platforms.interface import DeviceCapability
++from vllm.v1.attention.backend import (
++    AttentionBackend,
++    AttentionCGSupport,
++    AttentionLayer,
++    AttentionType,
++    MLAAttentionImpl,
++    MultipleOf,
++)
++from vllm.v1.attention.backends.mla.sparse_utils import (
++    align_blocks_to_rows,
++    flat_kv_row_view,
++)
++from vllm.v1.attention.ops.metadata import compute_token_to_req_indices
++from vllm.v1.attention.ops.triton_mla_sparse import triton_mla_sparse_fwd
++from vllm.v1.kv_cache_interface import AttentionSpec
++
++
++class TritonMLASparseBackend(AttentionBackend):
++    supported_dtypes: ClassVar[list[torch.dtype]] = [torch.float16, torch.bfloat16]
++    supported_kv_cache_dtypes: ClassVar[list[CacheDType]] = [
++        "auto",
++        "float16",
++        "bfloat16",
++    ]
++
++    @staticmethod
++    def get_supported_kernel_block_sizes(kv_cache_spec=None) -> list[int | MultipleOf]:
++        return [MultipleOf(16)]
++
++    @classmethod
++    def customize_spec(cls, spec: AttentionSpec) -> AttentionSpec:
++        return align_blocks_to_rows(spec)
++
++    @staticmethod
++    def get_name() -> str:
++        return "TRITON_MLA_SPARSE"
++
++    @staticmethod
++    def get_builder_cls() -> type["TritonMLASparseMetadataBuilder"]:
++        return TritonMLASparseMetadataBuilder
++
++    @staticmethod
++    def get_impl_cls() -> type[MLAAttentionImpl[Any]]:
++        return TritonMLASparseImpl
++
++    @classmethod
++    def get_supported_head_sizes(cls) -> list[int]:
++        return [512, 576]
++
++    @classmethod
++    def is_mla(cls) -> bool:
++        return True
++
++    @classmethod
++    def is_sparse(cls) -> bool:
++        return True
++
++    @classmethod
++    def supports_batch_invariance(cls) -> bool:
++        return True
++
++    @classmethod
++    def supports_compute_capability(cls, capability: DeviceCapability) -> bool:
++        return capability >= DeviceCapability(8, 0)
++
++    @classmethod
++    def supports_combination(
++        cls,
++        head_size: int,
++        dtype: torch.dtype,
++        kv_cache_dtype: CacheDType | None,
++        block_size: int | None,
++        use_mla: bool,
++        has_sink: bool,
++        use_sparse: bool,
++        use_mm_prefix: bool,
++        device_capability: DeviceCapability,
++    ) -> str | None:
++        if kv_cache_dtype not in (None, "auto", "float16", "bfloat16"):
++            return (
++                "TRITON_MLA_SPARSE supports only FP16/BF16 KV cache "
++                "(use --kv-cache-dtype auto/bfloat16/float16)"
++            )
++
++        from vllm.config import get_current_vllm_config_or_none
++
++        vllm_config = get_current_vllm_config_or_none()
++        if vllm_config is not None and vllm_config.model_config is not None:
++            if vllm_config.parallel_config.decode_context_parallel_size > 1:
++                return "TRITON_MLA_SPARSE does not support DCP"
++
++            hf_text_config = vllm_config.model_config.hf_text_config
++            if not hasattr(hf_text_config, "index_topk"):
++                return "TRITON_MLA_SPARSE requires a model with index_topk"
++            kv_lora_rank = getattr(hf_text_config, "kv_lora_rank", None)
++            qk_rope_head_dim = getattr(hf_text_config, "qk_rope_head_dim", None)
++            if kv_lora_rank != 512:
++                return (
++                    f"TRITON_MLA_SPARSE requires kv_lora_rank=512, got {kv_lora_rank}"
++                )
++            if qk_rope_head_dim not in (0, 64):
++                return (
++                    "TRITON_MLA_SPARSE requires qk_rope_head_dim in (0, 64), "
++                    f"got {qk_rope_head_dim}"
++                )
++        return None
++
++
++@dataclass
++class TritonMLASparseMetadata(SparseMLACommonMetadata):
++    pass
++
++
++class TritonMLASparseMetadataBuilder(
++    SparseMLACommonMetadataBuilder[TritonMLASparseMetadata]
++):
++    metadata_cls = TritonMLASparseMetadata
++    _cudagraph_support: ClassVar[AttentionCGSupport] = AttentionCGSupport.UNIFORM_BATCH
++
++    def __init__(
++        self,
++        kv_cache_spec: AttentionSpec,
++        layer_names: list[str],
++        vllm_config: VllmConfig,
++        device: torch.device,
++    ) -> None:
++        super().__init__(kv_cache_spec, layer_names, vllm_config, device)
++
++        num_q_heads = self.model_config.get_num_attention_heads(
++            vllm_config.parallel_config
++        )
++        threshold = {16: 128, 32: 128, 64: 256, 128: 256}.get(num_q_heads, 256)
++        self._init_reorder_batch_threshold(threshold, supports_spec_as_decode=True)
++        self.supports_draft_decode_metadata_update = self.dcp_world_size == 1
++
++    def update_draft_decode_metadata(self, metadata: SparseMLACommonMetadata) -> None:
++        num_tokens = metadata.num_decode_tokens
++        if num_tokens == 0:
++            return
++        compute_token_to_req_indices(
++            metadata.query_start_loc,
++            metadata.req_id_per_token,
++            num_tokens,
++            num_tokens,
++        )
++
++
++class TritonMLASparseImpl(SparseMLACommonImpl[TritonMLASparseMetadata]):
++    group_conversion_decode_only: ClassVar[bool] = True
++    lse_base_on_e: bool = True
++
++    def __init__(
++        self,
++        num_heads: int,
++        head_size: int,
++        scale: float,
++        num_kv_heads: int,
++        alibi_slopes: list[float] | None,
++        sliding_window: int | None,
++        kv_cache_dtype: str,
++        logits_soft_cap: float | None,
++        attn_type: str,
++        kv_sharing_target_layer_name: str | None,
++        topk_indices_buffer: torch.Tensor | None = None,
++        indexer: Any | None = None,
++        **mla_args: Any,
++    ) -> None:
++        if any([alibi_slopes, sliding_window, logits_soft_cap]):
++            raise NotImplementedError(
++                "TritonMLASparseImpl does not support alibi_slopes, "
++                "sliding_window, or logits_soft_cap."
++            )
++        if attn_type != AttentionType.DECODER:
++            raise NotImplementedError(
++                "TritonMLASparseImpl only supports decoder self-attention."
++            )
++        if kv_cache_dtype not in ("auto", "float16", "bfloat16"):
++            raise NotImplementedError(
++                "TritonMLASparseImpl supports only FP16/BF16 KV cache; "
++                f"got kv_cache_dtype={kv_cache_dtype!r}."
++            )
++
++        super().__init__(
++            num_heads,
++            head_size,
++            scale,
++            num_kv_heads,
++            alibi_slopes,
++            sliding_window,
++            kv_cache_dtype,
++            logits_soft_cap,
++            attn_type,
++            kv_sharing_target_layer_name,
++            indexer=indexer,
++            topk_indices_buffer=topk_indices_buffer,
++            **mla_args,
++        )
++        assert self.topk_indices_buffer is not None, (
++            "Indexer or topk_indices_buffer required for sparse MLA"
++        )
++        self.supports_quant_query_input = False
++
++    def _forward_mqa_kernel(
++        self,
++        q: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
++        kv_cache: torch.Tensor,
++        topk_indices: torch.Tensor,
++        valid_counts: torch.Tensor,
++        *,
++        layer: AttentionLayer,
++        block_size: int,
++        is_decode: bool,
++    ) -> tuple[torch.Tensor, torch.Tensor | None]:
++        if isinstance(q, tuple):
++            q_nope, q_rope = q
++            q_tensor = (
++                q_nope
++                if self.qk_rope_head_dim == 0
++                else torch.cat((q_nope, q_rope), dim=-1)
++            )
++        else:
++            q_tensor = q
++
++        kv_rows, _ = flat_kv_row_view(kv_cache, block_size)
++        return triton_mla_sparse_fwd(
++            q_tensor,
++            kv_rows,
++            topk_indices,
++            sm_scale=self.scale,
++            kv_lora_rank=self.kv_lora_rank,
++            return_lse=self.need_to_return_lse_for_decode,
++        )
+--- /dev/null
++++ b/vllm/v1/attention/ops/triton_mla_sparse.py
+@@ -0,0 +1,466 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""Triton sparse-MLA attention kernels for BF16/FP16 latent KV caches.
++
++Supports SM80+ CUDA GPUs (including Ampere A100/A800) with both standard
++RoPE MLA (`dim_qk = kv_lora_rank + qk_rope_head_dim`, e.g. 576 = 512 + 64)
++and NoPE MLA (`qk_rope_head_dim = 0`, e.g. 512).
++"""
++
++import torch
++
++import vllm.envs as envs
++from vllm.triton_utils import LOG2E, LOGE2, tl, triton
++from vllm.utils.platform_utils import num_compute_units
++
++
++@triton.jit(do_not_specialize=["num_kv_rows", "index_topk"])
++def _triton_mla_sparse_fwd_kernel(
++    q_ptr,  # [num_tokens, num_heads, dim_qk]
++    kv_ptr,  # [num_kv_rows, dim_qk]
++    indices_ptr,  # [num_tokens, index_topk] int32 (-1 padded)
++    out_ptr,  # [num_tokens, num_heads, kv_lora_rank]
++    lse_ptr,  # [num_tokens, num_heads] fp32 (only written if RETURN_LSE)
++    stride_q_tok: tl.int64,
++    stride_q_head: tl.int64,
++    stride_kv_row: tl.int64,
++    stride_idx_tok: tl.int64,
++    stride_out_tok: tl.int64,
++    stride_out_head: tl.int64,
++    stride_lse_tok: tl.int64,
++    num_kv_rows,
++    index_topk,
++    sm_scale_log2,
++    NUM_HEADS: tl.constexpr,
++    KV_LORA_RANK: tl.constexpr,
++    ROPE_DIM: tl.constexpr,
++    BLOCK_H: tl.constexpr,
++    BLOCK_N: tl.constexpr,
++    RETURN_LSE: tl.constexpr,
++    LOGE2: tl.constexpr,
++):
++    cur_q = tl.program_id(0).to(tl.int64)
++    head_block = tl.program_id(1)
++
++    offs_h = head_block * BLOCK_H + tl.arange(0, BLOCK_H)
++    mask_h = offs_h < NUM_HEADS
++    offs_dv = tl.arange(0, KV_LORA_RANK)
++
++    q_base = q_ptr + cur_q * stride_q_tok + offs_h[:, None].to(tl.int64) * stride_q_head
++    q_nope = tl.load(q_base + offs_dv[None, :], mask=mask_h[:, None], other=0.0)
++
++    if ROPE_DIM > 0:
++        offs_pe = KV_LORA_RANK + tl.arange(0, ROPE_DIM)
++        q_pe = tl.load(q_base + offs_pe[None, :], mask=mask_h[:, None], other=0.0)
++
++    e_max = tl.full([BLOCK_H], float("-inf"), dtype=tl.float32)
++    e_sum = tl.zeros([BLOCK_H], dtype=tl.float32)
++    acc = tl.zeros([BLOCK_H, KV_LORA_RANK], dtype=tl.float32)
++
++    idx_row_ptr = indices_ptr + cur_q * stride_idx_tok
++    offs_n = tl.arange(0, BLOCK_N)
++
++    for start_n in range(0, index_topk, BLOCK_N):
++        cur_n = start_n + offs_n
++        in_range = cur_n < index_topk
++        idx = tl.load(idx_row_ptr + cur_n, mask=in_range, other=-1)
++        valid_kv = in_range & (idx >= 0) & (idx < num_kv_rows)
++
++        idx_i64 = idx.to(tl.int64)
++        # Load kv_c once [BLOCK_N, KV_LORA_RANK] and reuse for both QK and PV.
++        kv_c = tl.load(
++            kv_ptr + idx_i64[:, None] * stride_kv_row + offs_dv[None, :],
++            mask=valid_kv[:, None],
++            other=0.0,
++        )
++        qk = tl.dot(q_nope, tl.trans(kv_c.to(q_nope.dtype)), out_dtype=tl.float32)
++
++        if ROPE_DIM > 0:
++            offs_pe = KV_LORA_RANK + tl.arange(0, ROPE_DIM)
++            k_pe = tl.load(
++                kv_ptr + idx_i64[:, None] * stride_kv_row + offs_pe[None, :],
++                mask=valid_kv[:, None],
++                other=0.0,
++            )
++            qk += tl.dot(q_pe, tl.trans(k_pe.to(q_pe.dtype)), out_dtype=tl.float32)
++
++        qk = qk * sm_scale_log2
++        qk = tl.where(valid_kv[None, :], qk, float("-inf"))
++
++        tile_max = tl.max(qk, axis=1)
++        n_e_max = tl.maximum(e_max, tile_max)
++        # Guard (-inf) - (-inf) = NaN when all keys seen so far are masked.
++        re_scale = tl.where(e_max == n_e_max, 1.0, tl.exp2(e_max - n_e_max))
++        p = tl.where(valid_kv[None, :], tl.exp2(qk - n_e_max[:, None]), 0.0)
++
++        acc = acc * re_scale[:, None]
++        acc += tl.dot(p.to(kv_c.dtype), kv_c, out_dtype=tl.float32)
++        e_sum = e_sum * re_scale + tl.sum(p, axis=1)
++        e_max = n_e_max
++
++    has_valid = e_sum > 0.0
++    safe_sum = tl.where(has_valid, e_sum, 1.0)
++    out_vals = tl.where(has_valid[:, None], acc / safe_sum[:, None], 0.0)
++
++    out_base = (
++        out_ptr
++        + cur_q * stride_out_tok
++        + offs_h[:, None].to(tl.int64) * stride_out_head
++    )
++    tl.store(
++        out_base + offs_dv[None, :],
++        out_vals.to(out_ptr.dtype.element_ty),
++        mask=mask_h[:, None],
++    )
++
++    if RETURN_LSE:
++        lse = tl.where(has_valid, (e_max + tl.log2(safe_sum)) * LOGE2, float("-inf"))
++        tl.store(lse_ptr + cur_q * stride_lse_tok + offs_h, lse, mask=mask_h)
++
++
++@triton.jit(do_not_specialize=["num_kv_rows", "index_topk", "num_kv_splits"])
++def _triton_mla_sparse_splitk_kernel(
++    q_ptr,  # [num_tokens, num_heads, dim_qk]
++    kv_ptr,  # [num_kv_rows, dim_qk]
++    indices_ptr,  # [num_tokens, index_topk] int32
++    partial_out_ptr,  # [num_tokens, num_heads, num_kv_splits, kv_lora_rank] fp32
++    partial_lse_ptr,  # [num_tokens, num_heads, num_kv_splits] fp32 (log2 domain)
++    stride_q_tok: tl.int64,
++    stride_q_head: tl.int64,
++    stride_kv_row: tl.int64,
++    stride_idx_tok: tl.int64,
++    stride_po_tok: tl.int64,
++    stride_po_head: tl.int64,
++    stride_po_split: tl.int64,
++    stride_pl_tok: tl.int64,
++    stride_pl_head: tl.int64,
++    num_kv_rows,
++    index_topk,
++    num_kv_splits,
++    sm_scale_log2,
++    NUM_HEADS: tl.constexpr,
++    KV_LORA_RANK: tl.constexpr,
++    ROPE_DIM: tl.constexpr,
++    BLOCK_H: tl.constexpr,
++    BLOCK_N: tl.constexpr,
++):
++    cur_q = tl.program_id(0).to(tl.int64)
++    head_block = tl.program_id(1)
++    split_id = tl.program_id(2)
++
++    offs_h = head_block * BLOCK_H + tl.arange(0, BLOCK_H)
++    mask_h = offs_h < NUM_HEADS
++    offs_dv = tl.arange(0, KV_LORA_RANK)
++
++    per_split = tl.cdiv(index_topk, num_kv_splits)
++    split_start = split_id * per_split
++    split_end = tl.minimum(split_start + per_split, index_topk)
++
++    e_max = tl.full([BLOCK_H], float("-inf"), dtype=tl.float32)
++    e_sum = tl.zeros([BLOCK_H], dtype=tl.float32)
++    acc = tl.zeros([BLOCK_H, KV_LORA_RANK], dtype=tl.float32)
++
++    if split_start < split_end:
++        q_base = (
++            q_ptr + cur_q * stride_q_tok + offs_h[:, None].to(tl.int64) * stride_q_head
++        )
++        q_nope = tl.load(q_base + offs_dv[None, :], mask=mask_h[:, None], other=0.0)
++        if ROPE_DIM > 0:
++            offs_pe = KV_LORA_RANK + tl.arange(0, ROPE_DIM)
++            q_pe = tl.load(q_base + offs_pe[None, :], mask=mask_h[:, None], other=0.0)
++
++        idx_row_ptr = indices_ptr + cur_q * stride_idx_tok
++        offs_n = tl.arange(0, BLOCK_N)
++        for start_n in range(split_start, split_end, BLOCK_N):
++            cur_n = start_n + offs_n
++            in_range = cur_n < split_end
++            idx = tl.load(idx_row_ptr + cur_n, mask=in_range, other=-1)
++            valid_kv = in_range & (idx >= 0) & (idx < num_kv_rows)
++
++            idx_i64 = idx.to(tl.int64)
++            kv_c = tl.load(
++                kv_ptr + idx_i64[:, None] * stride_kv_row + offs_dv[None, :],
++                mask=valid_kv[:, None],
++                other=0.0,
++            )
++            qk = tl.dot(q_nope, tl.trans(kv_c.to(q_nope.dtype)), out_dtype=tl.float32)
++
++            if ROPE_DIM > 0:
++                offs_pe = KV_LORA_RANK + tl.arange(0, ROPE_DIM)
++                k_pe = tl.load(
++                    kv_ptr + idx_i64[:, None] * stride_kv_row + offs_pe[None, :],
++                    mask=valid_kv[:, None],
++                    other=0.0,
++                )
++                qk += tl.dot(q_pe, tl.trans(k_pe.to(q_pe.dtype)), out_dtype=tl.float32)
++
++            qk = qk * sm_scale_log2
++            qk = tl.where(valid_kv[None, :], qk, float("-inf"))
++
++            tile_max = tl.max(qk, axis=1)
++            n_e_max = tl.maximum(e_max, tile_max)
++            re_scale = tl.where(e_max == n_e_max, 1.0, tl.exp2(e_max - n_e_max))
++            p = tl.where(valid_kv[None, :], tl.exp2(qk - n_e_max[:, None]), 0.0)
++
++            acc = acc * re_scale[:, None]
++            acc += tl.dot(p.to(kv_c.dtype), kv_c, out_dtype=tl.float32)
++            e_sum = e_sum * re_scale + tl.sum(p, axis=1)
++            e_max = n_e_max
++
++    has_valid = e_sum > 0.0
++    safe_sum = tl.where(has_valid, e_sum, 1.0)
++    out_vals = tl.where(has_valid[:, None], acc / safe_sum[:, None], 0.0)
++    lse_log2 = tl.where(has_valid, e_max + tl.log2(safe_sum), float("-inf"))
++
++    po_base = (
++        partial_out_ptr
++        + cur_q * stride_po_tok
++        + offs_h[:, None].to(tl.int64) * stride_po_head
++        + split_id.to(tl.int64) * stride_po_split
++    )
++    tl.store(po_base + offs_dv[None, :], out_vals, mask=mask_h[:, None])
++
++    pl_base = (
++        partial_lse_ptr
++        + cur_q * stride_pl_tok
++        + offs_h.to(tl.int64) * stride_pl_head
++        + split_id
++    )
++    tl.store(pl_base, lse_log2, mask=mask_h)
++
++
++@triton.jit
++def _triton_mla_sparse_reduce_kernel(
++    partial_out_ptr,  # [num_tokens, num_heads, num_kv_splits, kv_lora_rank] fp32
++    partial_lse_ptr,  # [num_tokens, num_heads, num_kv_splits] fp32 (log2 domain)
++    out_ptr,  # [num_tokens, num_heads, kv_lora_rank]
++    lse_ptr,  # [num_tokens, num_heads] fp32 (natural-log domain)
++    stride_po_tok: tl.int64,
++    stride_po_head: tl.int64,
++    stride_po_split: tl.int64,
++    stride_pl_tok: tl.int64,
++    stride_pl_head: tl.int64,
++    stride_out_tok: tl.int64,
++    stride_out_head: tl.int64,
++    stride_lse_tok: tl.int64,
++    NUM_KV_SPLITS: tl.constexpr,
++    KV_LORA_RANK: tl.constexpr,
++    RETURN_LSE: tl.constexpr,
++    LOGE2: tl.constexpr,
++):
++    cur_q = tl.program_id(0).to(tl.int64)
++    cur_h = tl.program_id(1).to(tl.int64)
++    offs_dv = tl.arange(0, KV_LORA_RANK)
++
++    pl_base = partial_lse_ptr + cur_q * stride_pl_tok + cur_h * stride_pl_head
++    po_base = partial_out_ptr + cur_q * stride_po_tok + cur_h * stride_po_head
++
++    global_max = float("-inf")
++    for s in tl.static_range(NUM_KV_SPLITS):
++        lse_s = tl.load(pl_base + s)
++        global_max = tl.maximum(global_max, lse_s)
++
++    acc = tl.zeros([KV_LORA_RANK], dtype=tl.float32)
++    denom = 0.0
++    for s in tl.static_range(NUM_KV_SPLITS):
++        lse_s = tl.load(pl_base + s)
++        is_valid = lse_s > float("-inf")
++        w = tl.where(is_valid, tl.exp2(lse_s - global_max), 0.0)
++        part = tl.load(po_base + s * stride_po_split + offs_dv)
++        acc += w * part
++        denom += w
++
++    has_valid = denom > 0.0
++    safe_denom = tl.where(has_valid, denom, 1.0)
++    out_vals = tl.where(has_valid, acc / safe_denom, 0.0)
++    tl.store(
++        out_ptr + cur_q * stride_out_tok + cur_h * stride_out_head + offs_dv,
++        out_vals.to(out_ptr.dtype.element_ty),
++    )
++
++    if RETURN_LSE:
++        lse = tl.where(
++            has_valid, (global_max + tl.log2(safe_denom)) * LOGE2, float("-inf")
++        )
++        tl.store(lse_ptr + cur_q * stride_lse_tok + cur_h, lse)
++
++
++def _select_num_kv_splits(
++    num_tokens: int,
++    num_heads: int,
++    index_topk: int,
++    block_h: int,
++    device_index: int | None,
++) -> int:
++    if envs.VLLM_BATCH_INVARIANT or index_topk <= 256 or num_tokens == 0:
++        return 1
++    sm_count = max(1, num_compute_units(device_index))
++    base_ctas = num_tokens * triton.cdiv(num_heads, block_h)
++    max_splits = min(8, triton.cdiv(index_topk, 256))
++    if base_ctas >= 2 * sm_count or max_splits <= 1:
++        return 1
++    ideal = triton.next_power_of_2(triton.cdiv(2 * sm_count, base_ctas))
++    return min(ideal, max_splits)
++
++
++def triton_mla_sparse_fwd(
++    q: torch.Tensor,  # [num_tokens, num_heads, dim_qk]
++    kv: torch.Tensor,  # [num_kv_rows, dim_qk]
++    indices: torch.Tensor,  # [num_tokens, index_topk] int32
++    sm_scale: float,
++    kv_lora_rank: int = 512,
++    return_lse: bool = False,
++    num_kv_splits: int | None = None,
++) -> tuple[torch.Tensor, torch.Tensor | None]:
++    """Compute sparse MLA attention over a flat BF16/FP16 latent KV cache.
++
++    Args:
++        q: `[num_tokens, num_heads, kv_lora_rank + qk_rope_head_dim]`.
++        kv: `[num_kv_rows, kv_lora_rank + qk_rope_head_dim]` flat row view.
++        indices: `[num_tokens, index_topk]` int32 physical row indices (`-1`
++            for masked slots).
++        sm_scale: Softmax scale (applied before `exp`).
++        kv_lora_rank: Latent dimension (must be a power of 2, typically 512).
++        return_lse: If True, also return `[num_tokens, num_heads]` natural-log
++            LSE in FP32.
++        num_kv_splits: Optional override for split-KV parallelism.
++
++    Returns:
++        `(out, lse)` where `out` has shape `[num_tokens, num_heads, kv_lora_rank]`
++        and dtype `q.dtype`, and `lse` is `[num_tokens, num_heads]` FP32 or None.
++
++    """
++    assert q.ndim == 3 and kv.ndim == 2 and indices.ndim == 2
++    num_tokens, num_heads, dim_qk = q.shape
++    num_kv_rows, kv_dim = kv.shape
++    assert dim_qk == kv_dim, f"q dim {dim_qk} != kv dim {kv_dim}"
++    assert indices.shape[0] == num_tokens
++    index_topk = indices.shape[1]
++
++    rope_dim = dim_qk - kv_lora_rank
++    assert kv_lora_rank > 0 and (kv_lora_rank & (kv_lora_rank - 1)) == 0, (
++        f"kv_lora_rank must be a power of 2, got {kv_lora_rank}"
++    )
++    assert rope_dim == 0 or (rope_dim > 0 and (rope_dim & (rope_dim - 1)) == 0), (
++        f"qk_rope_head_dim must be 0 or a power of 2, got {rope_dim}"
++    )
++
++    out = torch.empty(
++        (num_tokens, num_heads, kv_lora_rank), dtype=q.dtype, device=q.device
++    )
++    lse = (
++        torch.empty((num_tokens, num_heads), dtype=torch.float32, device=q.device)
++        if return_lse
++        else None
++    )
++    if num_tokens == 0:
++        return out, lse
++
++    q_contig = q if q.stride(-1) == 1 else q.contiguous()
++    kv_contig = kv if kv.stride(-1) == 1 else kv.contiguous()
++    idx_contig = indices if indices.stride(-1) == 1 else indices.contiguous()
++
++    block_h = 16
++    block_n = 32
++    sm_scale_log2 = float(sm_scale) * LOG2E
++    splits = (
++        num_kv_splits
++        if num_kv_splits is not None
++        else _select_num_kv_splits(
++            num_tokens, num_heads, index_topk, block_h, q.device.index
++        )
++    )
++    splits = max(1, splits)
++    if splits > 1 and (splits & (splits - 1)) != 0:
++        splits = triton.next_power_of_2(splits)
++
++    lse_arg = lse if lse is not None else out
++    lse_stride = lse.stride(0) if lse is not None else 0
++    num_head_blocks = triton.cdiv(num_heads, block_h)
++
++    if splits == 1:
++        _triton_mla_sparse_fwd_kernel[(num_tokens, num_head_blocks)](
++            q_contig,
++            kv_contig,
++            idx_contig,
++            out,
++            lse_arg,
++            q_contig.stride(0),
++            q_contig.stride(1),
++            kv_contig.stride(0),
++            idx_contig.stride(0),
++            out.stride(0),
++            out.stride(1),
++            lse_stride,
++            num_kv_rows,
++            index_topk,
++            sm_scale_log2,
++            NUM_HEADS=num_heads,
++            KV_LORA_RANK=kv_lora_rank,
++            ROPE_DIM=rope_dim,
++            BLOCK_H=block_h,
++            BLOCK_N=block_n,
++            RETURN_LSE=return_lse,
++            LOGE2=LOGE2,
++            num_warps=4,
++            num_stages=1,
++        )
++        return out, lse
++
++    partial_out = torch.empty(
++        (num_tokens, num_heads, splits, kv_lora_rank),
++        dtype=torch.float32,
++        device=q.device,
++    )
++    partial_lse = torch.empty(
++        (num_tokens, num_heads, splits),
++        dtype=torch.float32,
++        device=q.device,
++    )
++    _triton_mla_sparse_splitk_kernel[(num_tokens, num_head_blocks, splits)](
++        q_contig,
++        kv_contig,
++        idx_contig,
++        partial_out,
++        partial_lse,
++        q_contig.stride(0),
++        q_contig.stride(1),
++        kv_contig.stride(0),
++        idx_contig.stride(0),
++        partial_out.stride(0),
++        partial_out.stride(1),
++        partial_out.stride(2),
++        partial_lse.stride(0),
++        partial_lse.stride(1),
++        num_kv_rows,
++        index_topk,
++        splits,
++        sm_scale_log2,
++        NUM_HEADS=num_heads,
++        KV_LORA_RANK=kv_lora_rank,
++        ROPE_DIM=rope_dim,
++        BLOCK_H=block_h,
++        BLOCK_N=block_n,
++        num_warps=4,
++        num_stages=1,
++    )
++    _triton_mla_sparse_reduce_kernel[(num_tokens, num_heads)](
++        partial_out,
++        partial_lse,
++        out,
++        lse_arg,
++        partial_out.stride(0),
++        partial_out.stride(1),
++        partial_out.stride(2),
++        partial_lse.stride(0),
++        partial_lse.stride(1),
++        out.stride(0),
++        out.stride(1),
++        lse_stride,
++        NUM_KV_SPLITS=splits,
++        KV_LORA_RANK=kv_lora_rank,
++        RETURN_LSE=return_lse,
++        LOGE2=LOGE2,
++        num_warps=4,
++    )
++    return out, lse
+--- /dev/null
++++ b/vllm/v1/attention/ops/mqa_logits_triton.py
+@@ -0,0 +1,476 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""Triton FP8 MQA logits kernels for DeepSeek Sparse Attention (DSA).
++
++Provides CUDA fallback implementations of `fp8_mqa_logits` (prefill) and
++`fp8_paged_mqa_logits` (decode) when DeepGEMM is unavailable or unsupported
++(such as NVIDIA SM80/SM86 Ampere GPUs).
++
++On compute capability < 8.9 (where Triton cannot emit native `fp8e4nv` PTX),
++FP8 E4M3FN bytes are decoded via integer bit manipulation to BF16 and reduced
++with BF16 tensor cores (`tl.dot(..., out_dtype=tl.float32)`).
++"""
++
++import torch
++
++from vllm.platforms import current_platform
++from vllm.triton_utils import tl, triton
++from vllm.utils.platform_utils import num_compute_units
++from vllm.v1.attention.ops.common import e4m3_uint8_to_f32
++
++
++def _should_emulate_fp8() -> bool:
++    return current_platform.is_cuda() and not current_platform.has_device_capability(89)
++
++
++def _compute_mqa_splits(num_rows: int, num_tiles: int, device_index: int | None) -> int:
++    if num_rows <= 0 or num_tiles <= 0:
++        return 1
++    sm_count = max(1, num_compute_units(device_index))
++    target_ctas = 8 * sm_count
++    if num_rows >= target_ctas:
++        # Amortize Q decode across multiple key tiles when rows already fill SMs.
++        splits = triton.cdiv(num_tiles, 8)
++    else:
++        splits = triton.cdiv(target_ctas, num_rows)
++    return max(1, min(num_tiles, splits, 65535))
++
++
++@triton.jit(do_not_specialize=["max_seqlen_k", "num_keys", "num_splits"])
++def _fp8_mqa_logits_kernel(
++    q_ptr,  # [M, H, D] uint8 (EMULATE_FP8) or fp8
++    k_ptr,  # [N, D] uint8 (EMULATE_FP8) or fp8
++    k_scale_ptr,  # [N] fp32
++    weights_ptr,  # [M, H] fp32
++    cu_ks_ptr,  # [M] int32
++    cu_ke_ptr,  # [M] int32
++    out_ptr,  # [M, max_seqlen_k] fp32
++    stride_qm: tl.int64,
++    stride_qh: tl.int64,
++    stride_kn: tl.int64,
++    stride_ks: tl.int64,
++    stride_wm: tl.int64,
++    stride_wh: tl.int64,
++    stride_om: tl.int64,
++    max_seqlen_k,
++    num_keys,
++    num_splits,
++    NUM_HEADS: tl.constexpr,
++    HEAD_DIM: tl.constexpr,
++    BLOCK_H: tl.constexpr,
++    BLOCK_D: tl.constexpr,
++    BLOCK_N: tl.constexpr,
++    EMULATE_FP8: tl.constexpr,
++):
++    row = tl.program_id(0).to(tl.int64)
++    split = tl.program_id(1)
++
++    ks = tl.load(cu_ks_ptr + row)
++    ke = tl.load(cu_ke_ptr + row)
++    row_len = tl.minimum(tl.maximum(ke - ks, 0), max_seqlen_k)
++    row_tiles = tl.cdiv(row_len, BLOCK_N)
++    if split >= row_tiles:
++        return
++
++    offs_h = tl.arange(0, BLOCK_H)
++    offs_d = tl.arange(0, BLOCK_D)
++    mask_h = offs_h < NUM_HEADS
++    mask_d = offs_d < HEAD_DIM
++
++    q_offs = (
++        row * stride_qm + offs_h[:, None].to(tl.int64) * stride_qh + offs_d[None, :]
++    )
++    if EMULATE_FP8:
++        q_raw = tl.load(q_ptr + q_offs, mask=mask_h[:, None] & mask_d[None, :], other=0)
++        q_bf16 = e4m3_uint8_to_f32(q_raw).to(tl.bfloat16)
++    else:
++        q_raw = tl.load(
++            q_ptr + q_offs, mask=mask_h[:, None] & mask_d[None, :], other=0.0
++        )
++        q_bf16 = q_raw.to(tl.bfloat16)
++
++    w = tl.load(
++        weights_ptr + row * stride_wm + offs_h.to(tl.int64) * stride_wh,
++        mask=mask_h,
++        other=0.0,
++    ).to(tl.float32)
++
++    offs_n = tl.arange(0, BLOCK_N)
++    for tile_id in range(split, row_tiles, num_splits):
++        col_offs = tile_id * BLOCK_N + offs_n
++        valid_col = col_offs < row_len
++        k_idx = ks + col_offs
++        valid_k = valid_col & (k_idx >= 0) & (k_idx < num_keys)
++
++        k_offs = k_idx[:, None].to(tl.int64) * stride_kn + offs_d[None, :]
++        if EMULATE_FP8:
++            k_raw = tl.load(
++                k_ptr + k_offs, mask=valid_k[:, None] & mask_d[None, :], other=0
++            )
++            k_bf16 = e4m3_uint8_to_f32(k_raw).to(tl.bfloat16)
++        else:
++            k_raw = tl.load(
++                k_ptr + k_offs, mask=valid_k[:, None] & mask_d[None, :], other=0.0
++            )
++            k_bf16 = k_raw.to(tl.bfloat16)
++
++        k_scale = tl.load(
++            k_scale_ptr + k_idx.to(tl.int64) * stride_ks,
++            mask=valid_k,
++            other=0.0,
++        ).to(tl.float32)
++
++        # [BLOCK_H, BLOCK_D] @ [BLOCK_D, BLOCK_N] -> [BLOCK_H, BLOCK_N]
++        dot = tl.dot(q_bf16, tl.trans(k_bf16), out_dtype=tl.float32)
++        weighted = tl.sum(tl.maximum(dot, 0.0) * w[:, None], axis=0)
++        scores = tl.where(valid_col, weighted * k_scale, float("-inf"))
++        tl.store(
++            out_ptr + row * stride_om + col_offs,
++            scores,
++            mask=col_offs < max_seqlen_k,
++        )
++
++
++def fp8_mqa_logits_triton(
++    q: torch.Tensor,
++    kv: tuple[torch.Tensor, torch.Tensor],
++    weights: torch.Tensor,
++    cu_seqlen_ks: torch.Tensor,
++    cu_seqlen_ke: torch.Tensor,
++    max_seqlen_k: int,
++) -> torch.Tensor:
++    """Compute compressed prefill FP8 MQA logits `[M, max_seqlen_k]` in FP32.
++
++    Matches DeepGEMM's `fp8_fp4_mqa_logits` contract: row `i` holds scores for
++    keys `[cu_seqlen_ks[i], cu_seqlen_ke[i])` starting at column 0.
++
++    Args:
++        q: `[M, H, D]` FP8 E4M3 queries (Q scales already folded into `weights`).
++        kv: `(k_quant, k_scale)` where `k_quant` is `[N, D]` FP8 E4M3 and
++            `k_scale` is `[N]` FP32 per-token scales.
++        weights: `[M, H]` FP32 head weights.
++        cu_seqlen_ks: `[M]` int32 inclusive start indices into `k_quant`.
++        cu_seqlen_ke: `[M]` int32 exclusive end indices into `k_quant`.
++        max_seqlen_k: Upper bound on `cu_seqlen_ke - cu_seqlen_ks`.
++
++    """
++    k_quant, k_scale = kv
++    assert q.ndim == 3 and k_quant.ndim == 2
++    num_rows, num_heads, head_dim = q.shape
++    num_keys, k_head_dim = k_quant.shape
++    assert head_dim == k_head_dim, f"q head_dim {head_dim} != k head_dim {k_head_dim}"
++    assert k_scale.ndim == 1 and k_scale.shape[0] == num_keys
++    assert weights.shape == (num_rows, num_heads)
++
++    out = torch.empty((num_rows, max_seqlen_k), dtype=torch.float32, device=q.device)
++    if num_rows == 0 or max_seqlen_k == 0:
++        return out
++
++    q_contig = q if q.stride(-1) == 1 else q.contiguous()
++    k_contig = k_quant if k_quant.stride(-1) == 1 else k_quant.contiguous()
++    emulate_fp8 = _should_emulate_fp8()
++    q_arg = q_contig.view(torch.uint8) if emulate_fp8 else q_contig
++    k_arg = k_contig.view(torch.uint8) if emulate_fp8 else k_contig
++
++    block_h = max(16, triton.next_power_of_2(num_heads))
++    block_d = max(16, triton.next_power_of_2(head_dim))
++    block_n = 64
++    num_tiles = triton.cdiv(max_seqlen_k, block_n)
++    num_splits = _compute_mqa_splits(num_rows, num_tiles, q.device.index)
++
++    _fp8_mqa_logits_kernel[(num_rows, num_splits)](
++        q_arg,
++        k_arg,
++        k_scale,
++        weights,
++        cu_seqlen_ks,
++        cu_seqlen_ke,
++        out,
++        q_arg.stride(0),
++        q_arg.stride(1),
++        k_arg.stride(0),
++        k_scale.stride(0),
++        weights.stride(0),
++        weights.stride(1),
++        out.stride(0),
++        max_seqlen_k,
++        num_keys,
++        num_splits,
++        NUM_HEADS=num_heads,
++        HEAD_DIM=head_dim,
++        BLOCK_H=block_h,
++        BLOCK_D=block_d,
++        BLOCK_N=block_n,
++        EMULATE_FP8=emulate_fp8,
++        num_warps=4,
++    )
++    return out
++
++
++@triton.jit(
++    do_not_specialize=["max_model_len", "max_blocks", "num_blocks", "num_splits"]
++)
++def _fp8_paged_mqa_logits_kernel(
++    q_ptr,  # [B * next_n, H, D] uint8 (EMULATE_FP8) or fp8
++    kv_u8_ptr,  # uint8 view of [num_blocks, block_size, (1,) D + 4]
++    weights_ptr,  # [B * next_n, H] fp32
++    ctx_lens_ptr,  # [B, next_n] or [B] int32
++    block_tables_ptr,  # [B_bt, max_blocks] int32
++    indices_ptr,  # optional [B * next_n] int32
++    out_ptr,  # [B * next_n, max_model_len] fp32
++    stride_qm: tl.int64,
++    stride_qh: tl.int64,
++    kv_block_stride_bytes: tl.int64,
++    stride_wm: tl.int64,
++    stride_wh: tl.int64,
++    stride_ctx_b: tl.int64,
++    stride_ctx_n: tl.int64,
++    stride_bt_b: tl.int64,
++    stride_bt_k: tl.int64,
++    stride_om: tl.int64,
++    max_model_len,
++    max_blocks,
++    num_blocks,
++    num_splits,
++    BLOCK_SIZE: tl.constexpr,
++    NEXT_N: tl.constexpr,
++    NUM_HEADS: tl.constexpr,
++    HEAD_DIM: tl.constexpr,
++    BLOCK_H: tl.constexpr,
++    BLOCK_D: tl.constexpr,
++    BLOCK_N: tl.constexpr,
++    CTX_2D: tl.constexpr,
++    HAS_INDICES: tl.constexpr,
++    EMULATE_FP8: tl.constexpr,
++):
++    row = tl.program_id(0).to(tl.int64)
++    split = tl.program_id(1)
++
++    b = row // NEXT_N
++    n = row % NEXT_N
++    if HAS_INDICES:
++        req_idx = tl.load(indices_ptr + row).to(tl.int64)
++        if req_idx < 0:
++            return
++    else:
++        req_idx = b
++
++    if CTX_2D:
++        seq_len = tl.load(ctx_lens_ptr + b * stride_ctx_b + n * stride_ctx_n)
++    else:
++        raw_len = tl.load(ctx_lens_ptr + b * stride_ctx_b)
++        seq_len = tl.maximum(raw_len - (NEXT_N - 1 - n.to(tl.int32)), 0)
++
++    seq_len = tl.minimum(tl.maximum(seq_len, 0), max_model_len)
++    row_tiles = tl.cdiv(seq_len, BLOCK_N)
++    if split >= row_tiles:
++        return
++
++    offs_h = tl.arange(0, BLOCK_H)
++    offs_d = tl.arange(0, BLOCK_D)
++    mask_h = offs_h < NUM_HEADS
++    mask_d = offs_d < HEAD_DIM
++
++    q_offs = (
++        row * stride_qm + offs_h[:, None].to(tl.int64) * stride_qh + offs_d[None, :]
++    )
++    if EMULATE_FP8:
++        q_raw = tl.load(q_ptr + q_offs, mask=mask_h[:, None] & mask_d[None, :], other=0)
++        q_bf16 = e4m3_uint8_to_f32(q_raw).to(tl.bfloat16)
++    else:
++        q_raw = tl.load(
++            q_ptr + q_offs, mask=mask_h[:, None] & mask_d[None, :], other=0.0
++        )
++        q_bf16 = q_raw.to(tl.bfloat16)
++
++    w = tl.load(
++        weights_ptr + row * stride_wm + offs_h.to(tl.int64) * stride_wh,
++        mask=mask_h,
++        other=0.0,
++    ).to(tl.float32)
++
++    offs_n = tl.arange(0, BLOCK_N)
++    bt_row_ptr = block_tables_ptr + req_idx * stride_bt_b
++    scale_section_bytes: tl.constexpr = BLOCK_SIZE * HEAD_DIM
++
++    for tile_id in range(split, row_tiles, num_splits):
++        pos = tile_id * BLOCK_N + offs_n
++        valid_pos = pos < seq_len
++        logical_block = pos // BLOCK_SIZE
++        offset_in_block = pos % BLOCK_SIZE
++        valid_blk = valid_pos & (logical_block < max_blocks)
++
++        phys_block = tl.load(
++            bt_row_ptr + logical_block.to(tl.int64) * stride_bt_k,
++            mask=valid_blk,
++            other=-1,
++        )
++        valid_k = valid_blk & (phys_block >= 0) & (phys_block < num_blocks)
++        block_base = phys_block.to(tl.int64) * kv_block_stride_bytes
++
++        # Indexer cache page layout:
++        #   [0, block_size * head_dim)           : FP8 E4M3 keys
++        #   [block_size * head_dim, +block_size*4): FP32 per-token scales
++        k_byte_offs = (
++            block_base[:, None]
++            + offset_in_block[:, None].to(tl.int64) * HEAD_DIM
++            + offs_d[None, :]
++        )
++        if EMULATE_FP8:
++            k_raw = tl.load(
++                kv_u8_ptr + k_byte_offs,
++                mask=valid_k[:, None] & mask_d[None, :],
++                other=0,
++            )
++            k_bf16 = e4m3_uint8_to_f32(k_raw).to(tl.bfloat16)
++        else:
++            k_fp8_ptr = kv_u8_ptr.to(tl.pointer_type(tl.float8e4nv))
++            k_raw = tl.load(
++                k_fp8_ptr + k_byte_offs,
++                mask=valid_k[:, None] & mask_d[None, :],
++                other=0.0,
++            )
++            k_bf16 = k_raw.to(tl.bfloat16)
++
++        scale_byte_offs = (
++            block_base + scale_section_bytes + offset_in_block.to(tl.int64) * 4
++        )
++        scale_ptrs = (kv_u8_ptr + scale_byte_offs).to(tl.pointer_type(tl.float32))
++        k_scale = tl.load(scale_ptrs, mask=valid_k, other=0.0)
++
++        dot = tl.dot(q_bf16, tl.trans(k_bf16), out_dtype=tl.float32)
++        weighted = tl.sum(tl.maximum(dot, 0.0) * w[:, None], axis=0)
++        scores = tl.where(valid_pos, weighted * k_scale, float("-inf"))
++        tl.store(
++            out_ptr + row * stride_om + pos,
++            scores,
++            mask=pos < max_model_len,
++        )
++
++
++def fp8_paged_mqa_logits_triton(
++    q: torch.Tensor,
++    kv_cache: torch.Tensor,
++    weights: torch.Tensor,
++    context_lens: torch.Tensor,
++    block_tables: torch.Tensor,
++    max_model_len: int,
++    indices: torch.Tensor | None = None,
++) -> torch.Tensor:
++    """Compute paged decode FP8 MQA logits `[B * next_n, max_model_len]` in FP32.
++
++    Matches DeepGEMM's `fp8_fp4_paged_mqa_logits` contract:
++    - Handles both 2D `(B, next_n)` (standard on `main`, including `(B, 1)` for
++      non-MTP) and 1D `(B,)` `context_lens`.
++    - Always sizes output to the static configured `max_model_len` for CUDA
++      graph capture safety while skipping tiles past each row's `context_lens`.
++
++    Args:
++        q: `[B, next_n, H, D]` FP8 E4M3 queries.
++        kv_cache: `[num_blocks, block_size, 1, D + 4]` (or 3D without the
++            singleton dim) uint8 indexer KV cache.
++        weights: `[B * next_n, H]` FP32 head weights.
++        context_lens: `[B, next_n]` or `[B]` int32 per-row/request lengths.
++        block_tables: `[B, max_blocks]` int32 page table.
++        max_model_len: Configured max model length used to size output columns.
++        indices: Optional `[B * next_n]` int32 request index per row.
++
++    """
++    assert q.ndim == 4, f"Expected 4D q [B, next_n, H, D], got {q.shape}"
++    batch_size, next_n, num_heads, head_dim = q.shape
++    num_rows = batch_size * next_n
++
++    if kv_cache.ndim == 4:
++        assert kv_cache.shape[2] == 1, (
++            f"Expected kv_cache[..., 1, D+4], got {kv_cache.shape}"
++        )
++        num_blocks, block_size, _, row_bytes = kv_cache.shape
++    elif kv_cache.ndim == 3:
++        num_blocks, block_size, row_bytes = kv_cache.shape
++    else:
++        raise ValueError(f"Expected 3D or 4D kv_cache, got shape {kv_cache.shape}")
++
++    assert kv_cache.dtype == torch.uint8
++    assert row_bytes >= head_dim + 4, (
++        f"kv_cache row width {row_bytes} too small for "
++        f"head_dim={head_dim} + 4-byte scale"
++    )
++    kv_block_stride_bytes = int(kv_cache.stride(0))
++    assert kv_block_stride_bytes % 4 == 0 and (block_size * head_dim) % 4 == 0, (
++        "Indexer KV cache scale section must be 4-byte aligned"
++    )
++
++    assert weights.shape == (num_rows, num_heads)
++    assert block_tables.ndim == 2
++    max_blocks = block_tables.shape[1]
++
++    if context_lens.ndim == 2:
++        assert context_lens.shape == (batch_size, next_n), (
++            f"Expected context_lens {(batch_size, next_n)}, "
++            f"got {tuple(context_lens.shape)}"
++        )
++        ctx_2d = True
++        stride_ctx_b = context_lens.stride(0)
++        stride_ctx_n = context_lens.stride(1)
++    elif context_lens.ndim == 1:
++        assert context_lens.shape[0] == batch_size, (
++            f"Expected context_lens ({batch_size},), got {tuple(context_lens.shape)}"
++        )
++        ctx_2d = False
++        stride_ctx_b = context_lens.stride(0)
++        stride_ctx_n = 0
++    else:
++        raise ValueError(f"Expected 1D or 2D context_lens, got {context_lens.ndim}D")
++
++    out = torch.empty((num_rows, max_model_len), dtype=torch.float32, device=q.device)
++    if num_rows == 0 or max_model_len == 0:
++        return out
++
++    q_flat = q.reshape(num_rows, num_heads, head_dim)
++    if q_flat.stride(-1) != 1:
++        q_flat = q_flat.contiguous()
++
++    emulate_fp8 = _should_emulate_fp8()
++    q_arg = q_flat.view(torch.uint8) if emulate_fp8 else q_flat
++
++    block_h = max(16, triton.next_power_of_2(num_heads))
++    block_d = max(16, triton.next_power_of_2(head_dim))
++    block_n = 64
++    num_tiles = triton.cdiv(max_model_len, block_n)
++    num_splits = _compute_mqa_splits(num_rows, num_tiles, q.device.index)
++
++    _fp8_paged_mqa_logits_kernel[(num_rows, num_splits)](
++        q_arg,
++        kv_cache,
++        weights,
++        context_lens,
++        block_tables,
++        indices if indices is not None else context_lens,
++        out,
++        q_arg.stride(0),
++        q_arg.stride(1),
++        kv_block_stride_bytes,
++        weights.stride(0),
++        weights.stride(1),
++        stride_ctx_b,
++        stride_ctx_n,
++        block_tables.stride(0),
++        block_tables.stride(1),
++        out.stride(0),
++        max_model_len,
++        max_blocks,
++        num_blocks,
++        num_splits,
++        BLOCK_SIZE=block_size,
++        NEXT_N=next_n,
++        NUM_HEADS=num_heads,
++        HEAD_DIM=head_dim,
++        BLOCK_H=block_h,
++        BLOCK_D=block_d,
++        BLOCK_N=block_n,
++        CTX_2D=ctx_2d,
++        HAS_INDICES=indices is not None,
++        EMULATE_FP8=emulate_fp8,
++        num_warps=4,
++    )
++    return out
+--- a/vllm/v1/attention/ops/common.py
++++ b/vllm/v1/attention/ops/common.py
+@@ -392,3 +392,47 @@
+ 
+ _PACK_SEQ_TRITON_KERNEL = PackSeqTritonKernel()
+ _UNPACK_SEQ_TRITON_KERNEL = UnpackSeqTritonKernel()
++
++
++@triton.jit
++def e4m3_uint8_to_f32(code):
++    """Decode OCP E4M3FN bytes (`uint8`) to `float32` without native `fp8e4nv`.
++
++    Used on CUDA compute capability < 8.9 (e.g. SM80 Ampere) where Triton's
++    PTX backend does not support `tl.float8e4nv`. Handles normals, subnormals,
++    signed zero, and NaN without relying on FP32 subnormal multiplication.
++    """
++    c = code.to(tl.uint32)
++    sign_bit = (c & 0x80) << 24
++    exp = (c >> 3) & 0xF
++    mant = c & 0x7
++    normal_bits = sign_bit | ((exp + 120) << 23) | (mant << 20)
++    normal_val = normal_bits.to(tl.float32, bitcast=True)
++    sub_mag = mant.to(tl.float32) * (1.0 / 512.0)
++    sub_val = (sign_bit | sub_mag.to(tl.uint32, bitcast=True)).to(
++        tl.float32, bitcast=True
++    )
++    is_nan = (c & 0x7F) == 0x7F
++    nan_val = (sign_bit | 0x7FC00000).to(tl.float32, bitcast=True)
++    return tl.where(is_nan, nan_val, tl.where(exp == 0, sub_val, normal_val))
++
++
++@triton.jit
++def f32_to_e4m3_uint8(x):
++    """Encode `float32` to OCP E4M3FN bytes (`uint8`) without native `fp8e4nv`.
++
++    Saturating round-to-nearest-even matching
++    `x.clamp(-448.0, 448.0).to(torch.float8_e4m3fn).view(torch.uint8)`.
++    """
++    x_f32 = x.to(tl.float32)
++    bits = x_f32.to(tl.uint32, bitcast=True)
++    sign = (bits >> 24) & 0x80
++    ax = tl.minimum(tl.abs(x_f32), 448.0)
++    abits = ax.to(tl.uint32, bitcast=True)
++    lsb = (abits >> 20) & 1
++    normal_code = ((abits + 0x7FFFF + lsb) >> 20) - 960
++    magic = 12582912.0  # 1.5 * 2^23
++    sub_code = (ax * 512.0 + magic).to(tl.uint32, bitcast=True) - 0x4B400000
++    mag_code = tl.where(ax >= 0.015625, normal_code, sub_code)
++    code = tl.where(x_f32 != x_f32, sign | 0x7F, sign | mag_code)
++    return code.to(tl.uint8)

@@ -1,0 +1,291 @@
+from pathlib import Path
+import hashlib, json, math, os, random, statistics, sys, time, traceback
+
+HERE=Path(__file__).resolve().parent
+BATCHES=[2**i for i in range(10)]
+H=8192
+N=3
+BUDGET=4096
+CAP=H+2
+
+def save(path,obj):
+    tmp=path.with_suffix('.partial')
+    tmp.write_text(json.dumps(obj,ensure_ascii=False,indent=2,allow_nan=False)+'\n')
+    tmp.replace(path)
+
+def model_config(job,family,cap):
+    dest=job/'model'
+    dest.mkdir()
+    if family=='small':
+        base=json.loads((HERE/'qwen4b.json').read_text())
+        cfg=base['config']
+        source=base['model']+'@'+base['revision']
+        native=32768
+    else:
+        ck=Path(os.environ['ENGRAM_ASSETS'])/'models'/'Qwen3.8-Flash-Next-BF16-FP8PLE'
+        cfg=json.loads((ck/'config.json').read_bytes())
+        source=str(ck)
+        native=262144
+        for p in ck.iterdir():
+            if p.is_file() and p.name!='config.json' and p.suffix in ('.model','.jinja','.txt','.json','.py'):
+                (dest/p.name).symlink_to(p.resolve())
+    text=cfg.get('text_config',cfg)
+    limit=text['max_position_embeddings']
+    if family=='small':
+        # A single frozen position encoding throughout the sweep. Only extend
+        # the position-cache bound for synthetic timing, never modify the checkpoint.
+        text['max_position_embeddings']=max(limit,cap)
+    else:
+        assert limit>=cap and text.get('ple_embedding_dtype') in (None,'float8_e4m3fn')
+        text['ple_embedding_dtype']='float8_e4m3fn'
+    save(dest/'config.json',cfg)
+    return dict(source=source,native=native,original_position_limit=limit,
+                config_sha256=hashlib.sha256((dest/'config.json').read_bytes()).hexdigest(),
+                position_limit=text['max_position_embeddings'],depth=text['num_hidden_layers'],
+                extension='synthetic position bound only, RoPE unchanged' if limit<cap else None)
+
+def engine_options(job,family):
+    opts=dict(model=str(job/'model'),load_format='dummy',dtype='bfloat16',skip_tokenizer_init=True,
+        seed=17,language_model_only=True,worker_cls='decode_meter.MeterWorker',
+        # rc2 decides on parallel spawn before resolving automatic NUMA binding.
+        # Prevent worker threads from swapping the shared Python executable.
+        distributed_executor_backend='mp',tensor_parallel_size=8,numa_bind=False,
+        enable_chunked_prefill=True,max_num_batched_tokens=BUDGET,max_num_seqs=max(BATCHES),
+        max_model_len=CAP,gpu_memory_utilization=.96,enable_prefix_caching=True,
+        async_scheduling=False,speculative_config=None,generation_config='vllm',disable_log_stats=True,
+        compilation_config=dict(mode=0,cudagraph_mode='FULL_DECODE_ONLY',
+            decode_cudagraph_capture_request_sizes=list(BATCHES),
+            max_decode_cudagraph_capture_tokens=max(BATCHES)))
+    if family=='flash':
+        opts['engram_config']=dict(cpu_offload=False,disk_offload=False,
+            dp_shared_memory=False,embedding_across_dp=False)
+    return opts
+
+def pool_info(cfg,sch):
+    groups=[]
+    for group in sch.kv_cache_config.kv_cache_groups:
+        cls=group.manager_cls
+        n=cls.max_allocated_blocks_per_request(group.manager_config,group.block_size,group.dcp_sharded,cfg)
+        groups.append(dict(kind=cls.__name__,layers=len(group.layer_names),block_tokens=group.block_size,
+                           per_request=int(n),page_size=group.page_size_bytes))
+    mgr=sch.kv_cache_manager
+    free=mgr.block_pool.get_num_free_blocks()
+    reserve=mgr.watermark_blocks
+    per=sum(x['per_request'] for x in groups)
+    return dict(groups=groups,total=sch.kv_cache_config.num_blocks,free=free,reserve=reserve,
+                per_request=per,admission_limit=(free-reserve)//per)
+
+def private_blocks(mgr,keys):
+    seen=set()
+    null=mgr.block_pool.null_block.block_id
+    for k in keys:
+        actual={b for group in mgr.get_block_ids(k) for b in group if b!=null}
+        if not actual or seen.intersection(actual):
+            raise RuntimeError('empty KV or shared live block between independent histories')
+        seen.update(actual)
+    return len(seen)
+
+def validate_step(out,keys,h):
+    jobs=out.num_scheduled_tokens
+    cached=out.scheduled_cached_reqs
+    b=len(keys)
+    if (out.scheduled_new_reqs or set(jobs)!=set(keys) or set(jobs.values())!={1}
+            or out.total_num_scheduled_tokens!=b or set(cached.req_ids)!=set(keys)
+            or len(cached.req_ids)!=b or len(cached.num_computed_tokens)!=b
+            or set(cached.num_computed_tokens)!={h}):
+        raise RuntimeError(f'Not an exact B{b} decode at H{h}: new={len(out.scheduled_new_reqs)}, '
+                           f'cached={len(cached.req_ids)}, tokens={out.total_num_scheduled_tokens}, '
+                           f'history={sorted(set(cached.num_computed_tokens))}')
+
+def collect(rows,b,h,tp):
+    rows=sorted(rows,key=lambda x:x['rank'])
+    if [r['rank'] for r in rows]!=list(range(tp)):raise ValueError('incomplete TP group')
+    want=dict(batch=b,tokens=b,padded=b,padded_reqs=b,prefill=False,drafts=0,per_request=[1],history=[h])
+    for r in rows:
+        if (r['shapes']!=[want] or r['graphs']!=[[b,b,1]] or
+            not (0<r['block0_ms']<=r['forward_ms']<math.inf)):
+            raise ValueError(f'not exact full-graph Layer 0 timing: {r}')
+    return dict(shape=want,graph=rows[0]['graphs'][0],
+                **{k:max(r[k] for r in rows) for k in ['block0_ms','forward_ms']},
+                **{k+'_ranks':[r[k] for r in rows] for k in ['block0_ms','forward_ms']})
+
+def histories(n):
+    from array import array
+    rng=random.Random(20261215)
+    initial=rng.sample(range(1000,32000),n)
+    prompts=[]
+    digest=hashlib.sha256()
+    for i in range(n):
+        ids=rng.choices(range(1000,32000),k=H)
+        ids[0]=initial[i]
+        digest.update(array('I',ids).tobytes())
+        prompts.append(ids)
+    return prompts,digest.hexdigest()
+
+def exercise(engine,sch,prompts,b,label,seed_only=False,tick=lambda *_:None):
+    from vllm import SamplingParams
+    if engine.has_unfinished_requests() or sch.requests:raise RuntimeError('previous batch still live')
+    params=SamplingParams(temperature=0,max_tokens=1 if seed_only else 2,detokenize=False,ignore_eos=True)
+    start=time.monotonic()
+    keys=[engine.add_request(label+'-'+str(i),{'type':'token','prompt_token_ids':prompts[i]},params)
+          for i in range(b)]
+    if len(set(keys))!=b:raise ValueError('duplicated ids')
+    # Observe actual prefix hits at admission, without changing scheduler decisions.
+    schedule=sch.schedule
+    hits={}
+    scheduled=0
+    done=0
+    steps=0
+    def track(*args,**kw):
+        nonlocal scheduled
+        output=schedule(*args,**kw)
+        for req in output.scheduled_new_reqs:
+            if req.req_id in hits:raise RuntimeError('readmitted during preparation')
+            hits[req.req_id]=int(req.num_computed_tokens)
+        scheduled+=output.total_num_scheduled_tokens
+        return output
+    sch.schedule=track
+    held={}
+    try:
+        while done<b:
+            prev=scheduled
+            outs=engine.step()
+            steps+=1
+            if seed_only:
+                done+=sum(int(x.finished) for x in outs)
+            else:
+                # Hold only the requests already past prefill, leaving KV live.
+                for key in keys:
+                    s=sch.requests.get(key)
+                    if s is None or s.num_preemptions:raise RuntimeError('request lost or preempted')
+                    if s.num_output_tokens:
+                        if s.num_output_tokens!=1 or s.num_computed_tokens!=H:
+                            raise RuntimeError(f'unexpected prefill boundary {s.num_computed_tokens}')
+                        if key not in held:
+                            held[key]=s.next_decode_eligible_step
+                            s.next_decode_eligible_step=sys.maxsize
+                done=len(held)
+            if scheduled<=prev or scheduled>b*H:raise RuntimeError(f'KV preparation stalled at {done}/{b}')
+            if steps%16==0 or done==b:tick(done,b,steps)
+    finally:
+        sch.schedule=schedule
+        for key,v in held.items():
+            if key in sch.requests:sch.requests[key].next_decode_eligible_step=v
+    if set(hits)!=set(keys) or scheduled+sum(hits.values())!=b*H:
+        raise ValueError(f'prefill accounting: {len(hits)} admissions, {scheduled} new, {sum(hits.values())} cached')
+    info=dict(prep_s=round(time.monotonic()-start,4),steps=steps,cached_tokens=sum(hits.values()),
+              min_cached=min(hits.values()),max_cached=max(hits.values()),prefill_tokens=scheduled)
+    if seed_only:return info
+    mgr=sch.kv_cache_manager
+    info.update(private_blocks=private_blocks(mgr,keys),free_blocks=mgr.block_pool.get_num_free_blocks())
+    observed=[]
+    def check(*args,**kw):
+        out=schedule(*args,**kw)
+        observed.append(out)
+        return out
+    engine.collective_rpc('meter_begin',args=(b,H))
+    sch.schedule=check
+    try:
+        t=time.perf_counter_ns()
+        outs=engine.step()
+        info['step_ms']=(time.perf_counter_ns()-t)/1e6
+    finally:sch.schedule=schedule
+    rows=engine.collective_rpc('meter_end')
+    if len(observed)!=1:raise RuntimeError('decode split over scheduler steps')
+    validate_step(observed[0],keys,H)
+    if (len(outs)!=b or any(not o.finished or len(o.outputs[0].token_ids)!=2 for o in outs)
+            or engine.has_unfinished_requests() or sch.requests):
+        raise RuntimeError('unexpected output after one decode')
+    info.update(collect(rows,b,H,8))
+    return info
+
+def measure(job,family):
+    out=job/'result.json'
+    os.environ['FG_MODEL']=family
+    report=dict(family=family,status='starting',cases=[],history=H,tp=8)
+    save(out,report)
+    engine=None
+    try:
+        import vllm,torch,transformers
+        from vllm import EngineArgs
+        from vllm.v1.engine.llm_engine import LLMEngine
+        from vllm._version import __commit_id__
+        report['runtime']=dict(python=sys.executable,vllm=vllm.__version__,commit=__commit_id__,
+            module=vllm.__file__,torch=str(torch.__version__),transformers=transformers.__version__,
+            meter=str(HERE/'decode_meter.py'))
+        if (vllm.__version__!='0.35.0rc2' or not __commit_id__.lstrip('g').startswith('c16520179')
+                or not Path(vllm.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())):
+            raise RuntimeError('unexpected vLLM build')
+        model=model_config(job,family,CAP)
+        opts=engine_options(job,family)
+        report.update(model=model,engine=opts)
+        save(out,report)
+        engine=LLMEngine.from_engine_args(EngineArgs(**opts))
+        cfg=engine.vllm_config
+        report['numa_bind_effective']=cfg.parallel_config.numa_bind
+        if cfg.parallel_config.numa_bind is not False:
+            raise RuntimeError('Expected NUMA wrapper disabled for concurrent TP worker spawn')
+        core=engine.engine_core.engine_core
+        sch=core.scheduler
+        if (core.batch_queue_size!=1 or not cfg.cache_config.enable_prefix_caching or
+            cfg.speculative_config is not None or cfg.scheduler_config.async_scheduling):
+            raise RuntimeError('expected synchronous scheduler, prefix caching on, no speculation')
+        workers=sorted(engine.collective_rpc('meter_init'),key=lambda x:x['rank'])
+        report['workers']=workers
+        pool=pool_info(cfg,sch)
+        report['pool']=pool
+        if ([w['rank'] for w in workers]!=list(range(8)) or
+            any(w['layers']!=model['depth'] or w['blocks']!=pool['total'] or
+                w['max_model_len']!=CAP or w['budget']!=BUDGET for w in workers)):
+            raise RuntimeError('worker configuration mismatch')
+        for b in BATCHES:
+            need=b*pool['per_request']
+            st='pending' if b<=pool['admission_limit'] else 'skip_kv_capacity'
+            if st=='pending' and not all(b in w['graph_sizes'] for w in workers):st='skip_no_exact_graph'
+            report['cases'].append(dict(batch=b,status=st,required_blocks=need,
+                estimated_kv_gib_per_gpu=round(need*workers[0]['kv_bytes']/pool['total']/2**30,3),samples=[]))
+        runnable=[c for c in report['cases'] if c['status']=='pending']
+        if not runnable:raise RuntimeError('no runnable batch')
+        count=runnable[-1]['batch']
+        prompts,digest=histories(count)
+        report.update(status='running',progress='prepare',bank_size=count,bank_digest=digest,
+                      bank_seed=20261215,unique_first_tokens=len(set(p[0] for p in prompts)))
+        save(out,report)
+        def tick(done,b,steps):
+            report['prep_progress']=[done,b,steps]
+            save(out,report)
+        report['bank']=exercise(engine,sch,prompts,count,'bank',True,tick)
+        for case in runnable:
+            b=case['batch']
+            case['status']='running'
+            for rep in range(N+1):
+                report['progress']=f'B{b} '+('warmup' if not rep else f'{rep}/{N}')
+                report.pop('prep_progress',None)
+                save(out,report)
+                # Revisit the most recently cached hybrid checkpoints first.
+                # All trials use the same B independent histories.
+                reverse=family=='flash' and rep%2==1
+                cohort=prompts[:b][::-1] if reverse else prompts[:b]
+                result=exercise(engine,sch,cohort,b,f'b{b}-r{rep}',tick=tick)
+                result['reverse_admission']=reverse
+                if rep:case['samples'].append(result)
+                else:case['warmup']=result
+                save(out,report)
+            means={k:statistics.mean(t[k] for t in case['samples']) for k in
+                   ('step_ms','forward_ms','block0_ms','cached_tokens','prefill_tokens')}
+            means.update(raw_miops=16*b/(1000*means['block0_ms']),apc_fraction=means['cached_tokens']/(H*b))
+            case.update(status='pass',mean=means)
+            save(out,report)
+        states={c['status'] for c in report['cases']}
+        report.update(progress='complete',status='pass' if states=={'pass'} else
+            'capacity_limited' if states=={'pass','skip_kv_capacity'} else 'incomplete')
+    except BaseException:
+        report.update(status='failed',error=traceback.format_exc())
+        for c in report['cases']:
+            if c['status']=='running':c['status']='failed'
+        raise
+    finally:
+        save(out,report)
+        if engine is not None:engine.engine_core.shutdown()
+
+if __name__=='__main__':measure(Path(sys.argv[1]),sys.argv[2])

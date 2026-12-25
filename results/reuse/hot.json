@@ -1,0 +1,127 @@
+{
+  "training_prefill_tokens": 560025656,
+  "training_sources": [
+    "Open-SWE-Traces",
+    "Toucan-1.5M",
+    "Agent-Trove"
+  ],
+  "test_prefill_tokens": {
+    "original": 50024809,
+    "external": 50010402
+  },
+  "external_sources": [
+    "SWE-rebench-OpenHands",
+    "TerminalBench-Trajectories",
+    "Nemotron-Agentic-v1"
+  ],
+  "metric": "Share of raw prefill row references to rows selected globally by training frequency. original is disjoint sessions from training sources. Repeated references retained.",
+  "models": {
+    "DeepSeek-V4.1-Flash": {
+      "rows": 384006168,
+      "max_ngram_order": 4,
+      "heads_per_order": 8,
+      "results": [
+        {
+          "cohort": "train",
+          "selected_rows": 100000,
+          "rows_pct": 0.026041248379114576,
+          "covered_references": 4235769149,
+          "total_references": 13440615744,
+          "coverage_pct": 31.514695678216096,
+          "lowest_selected_training_frequency": 10200
+        },
+        {
+          "cohort": "train",
+          "selected_rows": 524288,
+          "rows_pct": 0.13653114030189223,
+          "covered_references": 5969824546,
+          "total_references": 13440615744,
+          "coverage_pct": 44.41630249466047,
+          "lowest_selected_training_frequency": 2156
+        },
+        {
+          "cohort": "train",
+          "selected_rows": 1000000,
+          "rows_pct": 0.2604124837911458,
+          "covered_references": 6737321637,
+          "total_references": 13440615744,
+          "coverage_pct": 50.1265847140046,
+          "lowest_selected_training_frequency": 1212
+        },
+        {
+          "cohort": "train",
+          "selected_rows": 3840061,
+          "rows_pct": 0.9999998229195111,
+          "covered_references": 8382910371,
+          "total_references": 13440615744,
+          "coverage_pct": 62.36998758589017,
+          "lowest_selected_training_frequency": 313
+        },
+        {
+          "cohort": "original",
+          "selected_rows": 100000,
+          "rows_pct": 0.026041248379114576,
+          "covered_references": 373848590,
+          "total_references": 1200595416,
+          "coverage_pct": 31.138598816705795
+        },
+        {
+          "cohort": "original",
+          "selected_rows": 524288,
+          "rows_pct": 0.13653114030189223,
+          "covered_references": 525879268,
+          "total_references": 1200595416,
+          "coverage_pct": 43.80153888576899
+        },
+        {
+          "cohort": "original",
+          "selected_rows": 1000000,
+          "rows_pct": 0.2604124837911458,
+          "covered_references": 592097479,
+          "total_references": 1200595416,
+          "coverage_pct": 49.3169864809812
+        },
+        {
+          "cohort": "original",
+          "selected_rows": 3840061,
+          "rows_pct": 0.9999998229195111,
+          "covered_references": 733305133,
+          "total_references": 1200595416,
+          "coverage_pct": 61.07845517544438
+        },
+        {
+          "cohort": "external",
+          "selected_rows": 100000,
+          "rows_pct": 0.026041248379114576,
+          "covered_references": 284265657,
+          "total_references": 1200249648,
+          "coverage_pct": 23.683877556113227
+        },
+        {
+          "cohort": "external",
+          "selected_rows": 524288,
+          "rows_pct": 0.13653114030189223,
+          "covered_references": 389575894,
+          "total_references": 1200249648,
+          "coverage_pct": 32.45790529071665
+        },
+        {
+          "cohort": "external",
+          "selected_rows": 1000000,
+          "rows_pct": 0.2604124837911458,
+          "covered_references": 447911257,
+          "total_references": 1200249648,
+          "coverage_pct": 37.31817441032901
+        },
+        {
+          "cohort": "external",
+          "selected_rows": 3840061,
+          "rows_pct": 0.9999998229195111,
+          "covered_references": 544528624,
+          "total_references": 1200249648,
+          "coverage_pct": 45.36794698564244
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,242 @@
+\documentclass[border=2pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{fix-cm,tikz}
+\usepackage[lining,semibold]{libertine}
+\usepackage[libertine]{newtxmath}
+\definecolor{ink}{HTML}{303A43}
+\definecolor{grid}{HTML}{DFE5E9}
+\definecolor{rule}{HTML}{9BA6AF}
+\begin{document}
+\begin{tikzpicture}[x=.73cm,y=.86cm,every node/.style={text=ink,font=\fontsize{8.4}{9.5}\selectfont,inner sep=0pt}]
+\definecolor{c0}{HTML}{187497}
+\tikzset{l0/.style={c0,line width=.91pt,line join=round,solid}}
+\draw[l0] (1.320,5.330) -- ++(.64,0);
+\filldraw[fill=c0,draw=white,line width=.36pt] (1.6400,5.3300) circle[radius=1.7pt];
+\node[anchor=west] at (2.0600,5.3300) {Open-SWE-Traces};
+\definecolor{c1}{HTML}{AF6127}
+\tikzset{l1/.style={c1,line width=.91pt,line join=round,solid}}
+\draw[l1] (5.730,5.330) -- ++(.64,0);
+\filldraw[fill=c1,draw=white,line width=.36pt] (6.0500,5.3300) ++(-.053,-.053) rectangle ++(.106,.106);
+\node[anchor=west] at (6.4700,5.3300) {Toucan-1.5M};
+\definecolor{c2}{HTML}{1C8064}
+\tikzset{l2/.style={c2,line width=.91pt,line join=round,solid}}
+\draw[l2] (9.720,5.330) -- ++(.64,0);
+\filldraw[fill=c2,draw=white,line width=.36pt] (10.0400,5.3300) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\node[anchor=west] at (10.4600,5.3300) {Agent-Trove};
+\definecolor{c3}{HTML}{8260AE}
+\tikzset{l3/.style={c3,line width=.91pt,line join=round,dash pattern=on 4pt off 1.6pt}}
+\draw[l3] (2.030,4.850) -- ++(.64,0);
+\filldraw[fill=c3,draw=white,line width=.36pt] (2.3500,4.8500) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\node[anchor=west] at (2.7700,4.8500) {TerminalBench-Trajectories};
+\definecolor{c4}{HTML}{C44C69}
+\tikzset{l4/.style={c4,line width=.91pt,line join=round,dash pattern=on 4pt off 1.6pt}}
+\draw[l4] (7.710,4.850) -- ++(.64,0);
+\filldraw[fill=c4,draw=white,line width=.36pt] (8.0300,4.8500) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\node[anchor=west] at (8.4500,4.8500) {SWE-rebench-OpenHands};
+\begin{scope}[xshift=0.000cm]
+\node[anchor=east] at (-0.1300,0.0000) {10};
+\draw[grid,line width=.39pt] (0,0.6314) -- (6.6500,0.6314);
+\node[anchor=east] at (-0.1300,0.6314) {20};
+\draw[grid,line width=.39pt] (0,1.2629) -- (6.6500,1.2629);
+\node[anchor=east] at (-0.1300,1.2629) {30};
+\draw[grid,line width=.39pt] (0,1.8943) -- (6.6500,1.8943);
+\node[anchor=east] at (-0.1300,1.8943) {40};
+\draw[grid,line width=.39pt] (0,2.5257) -- (6.6500,2.5257);
+\node[anchor=east] at (-0.1300,2.5257) {50};
+\draw[grid,line width=.39pt] (0,3.1571) -- (6.6500,3.1571);
+\node[anchor=east] at (-0.1300,3.1571) {60};
+\draw[grid,line width=.39pt] (0,3.7886) -- (6.6500,3.7886);
+\node[anchor=east] at (-0.1300,3.7886) {70};
+\draw[grid,line width=.39pt] (0,4.4200) -- (6.6500,4.4200);
+\node[anchor=east] at (-0.1300,4.4200) {80};
+\draw[rule,line width=.45pt] (0.0000,0) -- ++(0,-.07);
+\node[] at (0.0000,-0.2400) {0};
+\draw[rule,line width=.45pt] (0.4433,0) -- ++(0,-.07);
+\node[] at (0.4433,-0.2400) {1};
+\draw[rule,line width=.45pt] (0.8867,0) -- ++(0,-.07);
+\node[] at (0.8867,-0.2400) {2};
+\draw[rule,line width=.45pt] (1.3300,0) -- ++(0,-.07);
+\node[] at (1.3300,-0.2400) {3};
+\draw[rule,line width=.45pt] (1.7733,0) -- ++(0,-.07);
+\node[] at (1.7733,-0.2400) {4};
+\draw[rule,line width=.45pt] (2.2167,0) -- ++(0,-.07);
+\node[] at (2.2167,-0.2400) {5};
+\draw[rule,line width=.45pt] (2.6600,0) -- ++(0,-.07);
+\node[] at (2.6600,-0.2400) {6};
+\draw[rule,line width=.45pt] (3.5467,0) -- ++(0,-.07);
+\node[] at (3.5467,-0.2400) {8};
+\draw[rule,line width=.45pt] (4.4333,0) -- ++(0,-.07);
+\node[] at (4.4333,-0.2400) {10};
+\draw[rule,line width=.45pt] (5.3200,0) -- ++(0,-.07);
+\node[] at (5.3200,-0.2400) {12};
+\draw[rule,line width=.45pt] (6.6500,0) -- ++(0,-.07);
+\node[] at (6.6500,-0.2400) {15};
+\draw[rule,line width=.5pt] (0,4.4200) -- (0,0) -- (6.6500,0);
+\node[rotate=90] at (-0.90,2.2100) {Read savings (\%)};
+\node[] at (3.3250,-0.6200) {Front-region groups (millions)};
+\node[font=\fontsize{9.4}{10}\selectfont\bfseries] at (3.3250,-1.0800) {(a) Cache disabled};
+\draw[l0] (0.0000,1.0720) -- (0.4433,2.8953) -- (0.8867,3.0737) -- (1.3300,3.1690) -- (1.7733,3.2297) -- (2.2167,3.2701) -- (2.6600,3.3012) -- (3.5467,3.3387) -- (4.4333,3.3598) -- (5.3200,3.3705) -- (6.6500,3.3789);
+\filldraw[fill=c0,draw=white,line width=.36pt] (0.0000,1.0720) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (0.4433,2.8953) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (0.8867,3.0737) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (1.3300,3.1690) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (1.7733,3.2297) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (2.2167,3.2701) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (2.6600,3.3012) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (3.5467,3.3387) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (4.4333,3.3598) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (5.3200,3.3705) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (6.6500,3.3789) circle[radius=1.7pt];
+\draw[l1] (0.0000,1.9993) -- (0.4433,3.3848) -- (0.8867,3.5459) -- (1.3300,3.6214) -- (1.7733,3.6758) -- (2.2167,3.7099) -- (2.6600,3.7334) -- (3.5467,3.7634) -- (4.4333,3.7812) -- (5.3200,3.7916) -- (6.6500,3.8005);
+\filldraw[fill=c1,draw=white,line width=.36pt] (0.0000,1.9993) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (0.4433,3.3848) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (0.8867,3.5459) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (1.3300,3.6214) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (1.7733,3.6758) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (2.2167,3.7099) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (2.6600,3.7334) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (3.5467,3.7634) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (4.4333,3.7812) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (5.3200,3.7916) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (6.6500,3.8005) ++(-.053,-.053) rectangle ++(.106,.106);
+\draw[l2] (0.0000,1.0349) -- (0.4433,3.2186) -- (0.8867,3.3936) -- (1.3300,3.4820) -- (1.7733,3.5386) -- (2.2167,3.5745) -- (2.6600,3.6003) -- (3.5467,3.6321) -- (4.4333,3.6494) -- (5.3200,3.6585) -- (6.6500,3.6651);
+\filldraw[fill=c2,draw=white,line width=.36pt] (0.0000,1.0349) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (0.4433,3.2186) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (0.8867,3.3936) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (1.3300,3.4820) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (1.7733,3.5386) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (2.2167,3.5745) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (2.6600,3.6003) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (3.5467,3.6321) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (4.4333,3.6494) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (5.3200,3.6585) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (6.6500,3.6651) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\draw[l3] (0.0000,0.1638) -- (0.4433,1.7663) -- (0.8867,1.9196) -- (1.3300,1.9971) -- (1.7733,2.0454) -- (2.2167,2.0780) -- (2.6600,2.1011) -- (3.5467,2.1529) -- (4.4333,2.1709) -- (5.3200,2.1811) -- (6.6500,2.1892);
+\filldraw[fill=c3,draw=white,line width=.36pt] (0.0000,0.1638) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (0.4433,1.7663) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (0.8867,1.9196) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (1.3300,1.9971) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (1.7733,2.0454) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (2.2167,2.0780) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (2.6600,2.1011) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (3.5467,2.1529) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (4.4333,2.1709) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (5.3200,2.1811) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (6.6500,2.1892) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\draw[l4] (0.0000,1.0229) -- (0.4433,2.8203) -- (0.8867,2.9770) -- (1.3300,3.0603) -- (1.7733,3.1084) -- (2.2167,3.1394) -- (2.6600,3.1630) -- (3.5467,3.1955) -- (4.4333,3.2124) -- (5.3200,3.2206) -- (6.6500,3.2280);
+\filldraw[fill=c4,draw=white,line width=.36pt] (0.0000,1.0229) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (0.4433,2.8203) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (0.8867,2.9770) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (1.3300,3.0603) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (1.7733,3.1084) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (2.2167,3.1394) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (2.6600,3.1630) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (3.5467,3.1955) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (4.4333,3.2124) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (5.3200,3.2206) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (6.6500,3.2280) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\end{scope}
+\begin{scope}[xshift=6.05cm]
+\node[anchor=east] at (-0.1300,0.0000) {55};
+\draw[grid,line width=.39pt] (0,0.6314) -- (6.6500,0.6314);
+\node[anchor=east] at (-0.1300,0.6314) {60};
+\draw[grid,line width=.39pt] (0,1.2629) -- (6.6500,1.2629);
+\node[anchor=east] at (-0.1300,1.2629) {65};
+\draw[grid,line width=.39pt] (0,1.8943) -- (6.6500,1.8943);
+\node[anchor=east] at (-0.1300,1.8943) {70};
+\draw[grid,line width=.39pt] (0,2.5257) -- (6.6500,2.5257);
+\node[anchor=east] at (-0.1300,2.5257) {75};
+\draw[grid,line width=.39pt] (0,3.1571) -- (6.6500,3.1571);
+\node[anchor=east] at (-0.1300,3.1571) {80};
+\draw[grid,line width=.39pt] (0,3.7886) -- (6.6500,3.7886);
+\node[anchor=east] at (-0.1300,3.7886) {85};
+\draw[grid,line width=.39pt] (0,4.4200) -- (6.6500,4.4200);
+\node[anchor=east] at (-0.1300,4.4200) {90};
+\draw[rule,line width=.45pt] (0.0000,0) -- ++(0,-.07);
+\node[] at (0.0000,-0.2400) {0};
+\draw[rule,line width=.45pt] (0.4433,0) -- ++(0,-.07);
+\node[] at (0.4433,-0.2400) {1};
+\draw[rule,line width=.45pt] (0.8867,0) -- ++(0,-.07);
+\node[] at (0.8867,-0.2400) {2};
+\draw[rule,line width=.45pt] (1.3300,0) -- ++(0,-.07);
+\node[] at (1.3300,-0.2400) {3};
+\draw[rule,line width=.45pt] (1.7733,0) -- ++(0,-.07);
+\node[] at (1.7733,-0.2400) {4};
+\draw[rule,line width=.45pt] (2.2167,0) -- ++(0,-.07);
+\node[] at (2.2167,-0.2400) {5};
+\draw[rule,line width=.45pt] (2.6600,0) -- ++(0,-.07);
+\node[] at (2.6600,-0.2400) {6};
+\draw[rule,line width=.45pt] (3.5467,0) -- ++(0,-.07);
+\node[] at (3.5467,-0.2400) {8};
+\draw[rule,line width=.45pt] (4.4333,0) -- ++(0,-.07);
+\node[] at (4.4333,-0.2400) {10};
+\draw[rule,line width=.45pt] (5.3200,0) -- ++(0,-.07);
+\node[] at (5.3200,-0.2400) {12};
+\draw[rule,line width=.45pt] (6.6500,0) -- ++(0,-.07);
+\node[] at (6.6500,-0.2400) {15};
+\draw[rule,line width=.5pt] (0,4.4200) -- (0,0) -- (6.6500,0);
+\node[rotate=90] at (-0.90,2.2100) {Read savings (\%)};
+\node[] at (3.3250,-0.6200) {Front-region groups (millions)};
+\node[font=\fontsize{9.4}{10}\selectfont\bfseries] at (3.3250,-1.0800) {(b) Hybrid cache};
+\draw[l0] (0.0000,1.6801) -- (0.4433,2.7404) -- (0.8867,2.9145) -- (1.3300,3.0093) -- (1.7733,3.0708) -- (2.2167,3.1134) -- (2.6600,3.1444) -- (3.5467,3.1845) -- (4.4333,3.2085) -- (5.3200,3.2211) -- (6.6500,3.2309);
+\filldraw[fill=c0,draw=white,line width=.36pt] (0.0000,1.6801) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (0.4433,2.7404) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (0.8867,2.9145) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (1.3300,3.0093) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (1.7733,3.0708) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (2.2167,3.1134) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (2.6600,3.1444) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (3.5467,3.1845) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (4.4333,3.2085) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (5.3200,3.2211) circle[radius=1.7pt];
+\filldraw[fill=c0,draw=white,line width=.36pt] (6.6500,3.2309) circle[radius=1.7pt];
+\draw[l1] (0.0000,0.3398) -- (0.4433,1.8879) -- (0.8867,2.1506) -- (1.3300,2.2734) -- (1.7733,2.3610) -- (2.2167,2.4179) -- (2.6600,2.4573) -- (3.5467,2.5075) -- (4.4333,2.5373) -- (5.3200,2.5552) -- (6.6500,2.5705);
+\filldraw[fill=c1,draw=white,line width=.36pt] (0.0000,0.3398) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (0.4433,1.8879) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (0.8867,2.1506) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (1.3300,2.2734) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (1.7733,2.3610) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (2.2167,2.4179) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (2.6600,2.4573) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (3.5467,2.5075) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (4.4333,2.5373) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (5.3200,2.5552) ++(-.053,-.053) rectangle ++(.106,.106);
+\filldraw[fill=c1,draw=white,line width=.36pt] (6.6500,2.5705) ++(-.053,-.053) rectangle ++(.106,.106);
+\draw[l2] (0.0000,2.0872) -- (0.4433,3.0852) -- (0.8867,3.2545) -- (1.3300,3.3455) -- (1.7733,3.4036) -- (2.2167,3.4433) -- (2.6600,3.4728) -- (3.5467,3.5092) -- (4.4333,3.5293) -- (5.3200,3.5400) -- (6.6500,3.5480);
+\filldraw[fill=c2,draw=white,line width=.36pt] (0.0000,2.0872) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (0.4433,3.0852) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (0.8867,3.2545) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (1.3300,3.3455) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (1.7733,3.4036) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (2.2167,3.4433) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (2.6600,3.4728) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (3.5467,3.5092) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (4.4333,3.5293) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (5.3200,3.5400) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c2,draw=white,line width=.36pt] (6.6500,3.5480) ++(0,.075) -- ++(.068,-.12) -- ++(-.136,0) -- cycle;
+\draw[l3] (0.0000,2.9386) -- (0.4433,3.4927) -- (0.8867,3.5911) -- (1.3300,3.6444) -- (1.7733,3.6792) -- (2.2167,3.7030) -- (2.6600,3.7206) -- (3.5467,3.7429) -- (4.4333,3.7570) -- (5.3200,3.7649) -- (6.6500,3.7717);
+\filldraw[fill=c3,draw=white,line width=.36pt] (0.0000,2.9386) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (0.4433,3.4927) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (0.8867,3.5911) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (1.3300,3.6444) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (1.7733,3.6792) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (2.2167,3.7030) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (2.6600,3.7206) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (3.5467,3.7429) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (4.4333,3.7570) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (5.3200,3.7649) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\filldraw[fill=c3,draw=white,line width=.36pt] (6.6500,3.7717) ++(0,.078) -- ++(.078,-.078) -- ++(-.078,-.078) -- ++(-.078,.078) -- cycle;
+\draw[l4] (0.0000,1.7688) -- (0.4433,2.9735) -- (0.8867,3.1288) -- (1.3300,3.2115) -- (1.7733,3.2638) -- (2.2167,3.2989) -- (2.6600,3.3244) -- (3.5467,3.3564) -- (4.4333,3.3759) -- (5.3200,3.3854) -- (6.6500,3.3931);
+\filldraw[fill=c4,draw=white,line width=.36pt] (0.0000,1.7688) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (0.4433,2.9735) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (0.8867,3.1288) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (1.3300,3.2115) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (1.7733,3.2638) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (2.2167,3.2989) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (2.6600,3.3244) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (3.5467,3.3564) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (4.4333,3.3759) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (5.3200,3.3854) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\filldraw[fill=c4,draw=white,line width=.36pt] (6.6500,3.3931) ++(0,-.075) -- ++(.068,.12) -- ++(-.136,0) -- cycle;
+\end{scope}
+\end{tikzpicture}\end{document}
