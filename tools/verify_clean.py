@@ -13,7 +13,7 @@ for file in sorted(root.rglob('*')):
     if file.is_dir():continue
     if p.as_posix() == 'FlashGram.pdf':
         digest = hashlib.sha256(file.read_bytes()).hexdigest()
-        if digest != '50e407270ad28cfed879f79e72ae5f292c1d93aa9496abd264db731d7f86c40b':
+        if digest != '4f7c1675a5a08c0e2ad8503e866220ba3914952d9fd847a981e12445378ece31':
             raise ValueError('Unexpected manuscript. Review the public PDF before updating the pinned digest.')
         files.append(digest + '  FlashGram.pdf\n')
         continue
