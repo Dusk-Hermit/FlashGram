@@ -2,7 +2,7 @@
 
 **[FlashGram: Serving Engram Tables for LLM Agents with GPU-Initiated SSD Reads](FlashGram.pdf)**
 
-Boyuan Zhang, Kai Zhang, Yanfei Wang, Yongqiang Yang, Zhenying He, Yinan Jing, Xiaoyang Wang
+Boyuan Zhang, Kai Zhang, Yanfei Wang, Yongqiang Yang, Chaoqun Lv, Zhenying He, Yinan Jing, Xiaoyang Wang
 
 [Paper (PDF)](FlashGram.pdf) · [Results](docs/results.md) · [Hardware setup](docs/hardware.md) · [Citation](CITATION.cff)
 
