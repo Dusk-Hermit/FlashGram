@@ -11,8 +11,6 @@ authors:
   family-names: Wang
 - given-names: Yongqiang
   family-names: Yang
-- given-names: Chaoqun
-  family-names: Lv
 - given-names: Zhenying
   family-names: He
 - given-names: Yinan
@@ -33,8 +31,6 @@ preferred-citation:
     family-names: Wang
   - given-names: Yongqiang
     family-names: Yang
-  - given-names: Chaoqun
-    family-names: Lv
   - given-names: Zhenying
     family-names: He
   - given-names: Yinan
